@@ -1,0 +1,8 @@
+node_modules/
+dist/
+dist-electron/
+src/renderer/dist/
+build/
+out/
+release/
+*.min.js

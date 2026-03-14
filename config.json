@@ -1,0 +1,28 @@
+{
+  "validation": {
+    "minPrice": 0.01,
+    "maxPrice": 100000,
+    "minQuantity": 0.01,
+    "maxQuantity": 10000,
+    "maxNameLength": 50
+  },
+  "stock": {
+    "warningThreshold": 10,
+    "criticalThreshold": 5
+  },
+  "window": {
+    "defaultWidth": 1920,
+    "defaultHeight": 1080,
+    "minWidth": 1280,
+    "minHeight": 720
+  },
+  "unitTypes": ["kg"],
+  "backup": {
+    "intervalDays": 7,
+    "lastBackup": null
+  },
+  "salesRetention": {
+    "days": 90
+  },
+  "dateFormat": "YYYY-MM-DD"
+}

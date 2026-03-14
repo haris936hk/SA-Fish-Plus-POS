@@ -1,0 +1,394 @@
+@import 'tailwindcss';
+
+/* Import Noto Sans Arabic for Urdu language support - Naskh style with standard metrics */
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap');
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  width: 100%;
+}
+
+body {
+  font-family:
+    Inter,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    'Roboto',
+    'Oxygen',
+    'Ubuntu',
+    'Cantarell',
+    'Fira Sans',
+    'Droid Sans',
+    'Helvetica Neue',
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  background-color: #f8f9fa;
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #f1f1f1;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #c1c1c1;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #a1a1a1;
+}
+
+/* Smooth transitions */
+.mantine-NavLink-root {
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+/* Card hover effects */
+.mantine-Card-root {
+  transition: box-shadow 0.2s ease;
+}
+
+/* Table improvements */
+.mantine-Table-root {
+  font-size: 0.875rem;
+}
+
+.mantine-Table-thead {
+  background-color: #f8f9fa;
+}
+
+/* Badge consistency */
+.mantine-Badge-root {
+  text-transform: none;
+}
+
+/* Better focus states */
+*:focus-visible {
+  outline: 2px solid var(--mantine-color-cyan-5);
+  outline-offset: 2px;
+}
+
+/* Number input styling */
+.mantine-NumberInput-input {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==================== RTL (Urdu) Support ==================== */
+/* 
+ * IMPORTANT: When dir="rtl" is set, the browser AUTOMATICALLY reverses:
+ * - Flex row direction
+ * - Text alignment
+ * - Margin/padding logical properties
+ * 
+ * So we should NOT use flex-direction: row-reverse here, as that would
+ * undo the native RTL behavior. Instead, we only need to fix specific
+ * items that don't adapt automatically.
+ */
+
+/* RTL body styling with Urdu font */
+[dir='rtl'] body {
+  font-family:
+    'Noto Sans Arabic',
+    Inter,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+}
+
+/* ===== SIDEBAR FIXES ===== */
+
+/* RTL text alignment for navigation */
+[dir='rtl'] .mantine-NavLink-root {
+  text-align: right !important;
+}
+
+[dir='rtl'] .mantine-NavLink-label {
+  text-align: right !important;
+}
+
+[dir='rtl'] .mantine-NavLink-description {
+  text-align: right !important;
+}
+
+[dir='rtl'] .mantine-NavLink-body {
+  text-align: right !important;
+}
+
+/* Fix icon section margin in RTL - swap margins */
+[dir='rtl'] .mantine-NavLink-section {
+  margin-left: var(--mantine-spacing-sm) !important;
+  margin-right: 0 !important;
+}
+
+/* Fix sidebar active indicator - move to right edge in RTL */
+[dir='rtl'] .mantine-NavLink-root[data-active='true']::before,
+[dir='rtl'] .mantine-NavLink-root::before {
+  left: auto !important;
+  right: 0 !important;
+}
+
+/* ===== BUTTON FIXES ===== */
+
+/* Fix button icon margins in RTL - swap margins but don't reverse direction */
+[dir='rtl'] .mantine-Button-section[data-position='left'] {
+  margin-left: var(--mantine-spacing-xs) !important;
+  margin-right: 0 !important;
+}
+
+[dir='rtl'] .mantine-Button-section[data-position='right'] {
+  margin-right: var(--mantine-spacing-xs) !important;
+  margin-left: 0 !important;
+}
+
+/* ===== TAB FIXES ===== */
+
+/* Fix tab icon margins in RTL */
+[dir='rtl'] .mantine-Tabs-tabSection[data-position='left'] {
+  margin-left: var(--mantine-spacing-xs) !important;
+  margin-right: 0 !important;
+}
+
+/* ===== INPUT FIXES ===== */
+
+/* RTL form inputs text alignment */
+[dir='rtl'] .mantine-TextInput-input,
+[dir='rtl'] .mantine-Select-input,
+[dir='rtl'] .mantine-Textarea-input,
+[dir='rtl'] .mantine-Input-input {
+  text-align: right !important;
+}
+
+/* RTL placeholder text alignment */
+[dir='rtl'] .mantine-TextInput-input::placeholder,
+[dir='rtl'] .mantine-Select-input::placeholder,
+[dir='rtl'] .mantine-Textarea-input::placeholder,
+[dir='rtl'] .mantine-Input-input::placeholder {
+  text-align: right !important;
+}
+
+/* RTL form labels */
+[dir='rtl'] .mantine-InputWrapper-label {
+  text-align: right !important;
+  display: block !important;
+}
+
+/* Move input left-section icons to right side in RTL */
+[dir='rtl'] .mantine-Input-section[data-position='left'] {
+  left: auto !important;
+  right: var(--mantine-spacing-xs) !important;
+}
+
+/* Adjust input padding for RTL icon position */
+[dir='rtl'] .mantine-Input-input[data-with-left-section] {
+  padding-left: var(--mantine-spacing-xs) !important;
+  padding-right: calc(var(--mantine-spacing-xs) * 3) !important;
+}
+
+/* Keep number inputs LTR for proper numeric entry */
+[dir='rtl'] .mantine-NumberInput-input {
+  direction: ltr !important;
+  font-family:
+    Inter,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif !important;
+  line-height: normal !important;
+}
+
+/* Center-aligned number inputs (cart price/quantity) */
+.input-center .mantine-NumberInput-input {
+  text-align: center !important;
+}
+
+/* Number input controls - move to left side in RTL */
+[dir='rtl'] .mantine-NumberInput-controls {
+  left: 0 !important;
+  right: auto !important;
+  border-left: none !important;
+  border-right: 1px solid var(--mantine-color-default-border) !important;
+}
+
+/* Adjust number input padding for RTL only when controls are visible */
+[dir='rtl'] .mantine-NumberInput-root:has(.mantine-NumberInput-controls) .mantine-NumberInput-input {
+  padding-left: calc(var(--mantine-spacing-xs) * 4) !important;
+  padding-right: var(--mantine-spacing-sm) !important;
+}
+
+/* Select dropdown alignment */
+[dir='rtl'] .mantine-Select-input {
+  text-align: right !important;
+}
+
+/* Select dropdown icon position */
+[dir='rtl'] .mantine-Select-section[data-position='right'] {
+  right: auto !important;
+  left: var(--mantine-spacing-xs) !important;
+}
+
+/* Adjust select input padding for RTL */
+[dir='rtl'] .mantine-Select-input {
+  padding-right: var(--mantine-spacing-sm) !important;
+  padding-left: calc(var(--mantine-spacing-xs) * 3) !important;
+}
+
+/* ===== TABLE FIXES ===== */
+
+/* RTL table alignment - no !important so inline styles (e.g. center) can override */
+[dir='rtl'] .mantine-Table-th,
+[dir='rtl'] .mantine-Table-td {
+  text-align: right;
+}
+
+/* Fixed table layout in RTL to keep header/body columns aligned */
+[dir='rtl'] .mantine-Table-table {
+  table-layout: fixed;
+}
+
+/* ===== LAYOUT FIXES ===== */
+
+/* RTL Stack maintains proper ordering */
+[dir='rtl'] .mantine-Stack-root {
+  align-items: stretch !important;
+}
+
+/* ===== MODAL FIXES ===== */
+
+/* RTL Modal adjustments */
+[dir='rtl'] .mantine-Modal-title {
+  text-align: right !important;
+  width: 100% !important;
+}
+
+/* ===== ALERT/BADGE FIXES ===== */
+
+/* RTL Alert/Paper content */
+[dir='rtl'] .mantine-Alert-message {
+  text-align: right !important;
+}
+
+/* RTL Badge alignment */
+[dir='rtl'] .mantine-Badge-root {
+  direction: rtl !important;
+}
+
+/* ===== TIMELINE FIXES ===== */
+
+[dir='rtl'] .mantine-Timeline-itemTitle {
+  text-align: right !important;
+}
+
+[dir='rtl'] .mantine-Timeline-itemBody {
+  text-align: right !important;
+}
+
+/* ===== TEXT & TYPOGRAPHY ===== */
+
+/* Urdu text class for explicit Urdu content */
+.urdu-text {
+  font-family: 'Noto Sans Arabic', sans-serif !important;
+  direction: rtl !important;
+  text-align: right !important;
+}
+
+/* LTR input class for English text fields in RTL mode */
+.ltr-input,
+.ltr-input input,
+.ltr-input .mantine-TextInput-input {
+  direction: ltr !important;
+  text-align: left !important;
+}
+
+[dir='rtl'] .ltr-input .mantine-TextInput-input::placeholder {
+  text-align: left !important;
+}
+
+/* ===== MISC FIXES ===== */
+
+/* Language switcher styling */
+.language-switcher {
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.language-switcher:hover {
+  opacity: 0.8;
+}
+
+/* RTL scrollbar placement */
+[dir='rtl'] ::-webkit-scrollbar {
+  direction: rtl;
+}
+
+/* ===== SELECT/DROPDOWN FIXES ===== */
+
+[dir='rtl'] .mantine-Select-dropdown {
+  text-align: right !important;
+}
+
+[dir='rtl'] .mantine-Select-option {
+  text-align: right !important;
+}
+
+/* ===== DATE PICKER FIXES ===== */
+
+[dir='rtl'] .mantine-DateInput-input {
+  text-align: right !important;
+}
+
+/* ===== ORDER SUMMARY SPECIFIC FIXES ===== */
+
+/* 
+ * For Order Summary rows, we need label on RIGHT and value on LEFT in RTL.
+ * Since browser's native RTL already places first-child on right in flexbox,
+ * we just need to ensure proper spacing.
+ */
+.order-summary-row {
+  display: flex !important;
+  justify-content: space-between !important;
+  width: 100% !important;
+  align-items: center !important;
+}
+
+/* In RTL mode, justify-content: space-between naturally works correctly */
+/* First child (label) goes to right, last child (value) goes to left */
+
+/* ===== REQUIRED FIELD INDICATOR ===== */
+
+/* Fix red asterisk position in RTL */
+[dir='rtl'] .mantine-InputWrapper-required {
+  margin-left: 0 !important;
+  margin-right: 4px !important;
+}
+
+/* ===== KBD/KEYBOARD SHORTCUTS ===== */
+
+[dir='rtl'] .mantine-Kbd-root {
+  direction: ltr !important;
+}
+
+/* ===== COMBOBOX/DROPDOWN OPTIONS ===== */
+
+[dir='rtl'] .mantine-Combobox-option {
+  text-align: right !important;
+}
