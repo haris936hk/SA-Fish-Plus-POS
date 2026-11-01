@@ -68,9 +68,11 @@ export default function Sidebar({ activeView, setActiveView }) {
             <Title order={4} style={{ lineHeight: 1.2 }}>
               {t('app.title')}
             </Title>
-            <Text size="xs" c="dimmed">
-              {t('app.subtitle')}
-            </Text>
+            {t('app.subtitle') ? (
+              <Text size="xs" c="dimmed">
+                {t('app.subtitle')}
+              </Text>
+            ) : null}
           </Box>
         </Group>
       </Box>

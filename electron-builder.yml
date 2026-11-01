@@ -1,5 +1,5 @@
-appId: com.safish.inventory
-productName: SA Fish Plus
+appId: com.safishpluspos.app
+productName: SAFISH PLUS POS
 directories:
   output: dist-electron
   buildResources: resources

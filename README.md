@@ -1,6 +1,6 @@
-# SA Fish Plus
+# SAFISH PLUS POS
 
-A comprehensive Fish Inventory Management System built with modern web technologies and Electron for desktop deployment.
+A comprehensive Fish Point of Sale (POS) and Inventory Management System built with modern web technologies and Electron for desktop deployment.
 
 ## 📋 Overview
 

@@ -24,9 +24,9 @@
         "currencyPrefix": "PKR "
     },
     "app": {
-        "title": "SA Fish Plus",
-        "subtitle": "Inventory Management",
-        "version": "SA Fish Plus v1.0"
+        "title": "SAFISH PLUS POS",
+        "subtitle": "",
+        "version": "SAFISH PLUS POS v1.0"
     },
     "navigation": {
         "dashboard": "Dashboard",

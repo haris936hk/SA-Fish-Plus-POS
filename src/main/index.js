@@ -5,8 +5,8 @@ const { app, BrowserWindow, Menu } = require('electron');
 const path = require('path');
 
 // Default App Name and Grouping
-app.setAppUserModelId('com.safishplus.app');
-app.setName('SA Fish Plus');
+app.setAppUserModelId('com.safishpluspos.app');
+app.setName('SAFISH PLUS POS');
 
 // Electron Performance: Disable default menu before app.whenReady()
 // (per https://www.electronjs.org/docs/latest/tutorial/performance)
@@ -45,7 +45,7 @@ function createWindow() {
     // Professional appearance
     show: false, // Show when ready to prevent flash
     backgroundColor: '#ffffff',
-    title: 'SA Fish Plus - Inventory Management'
+    title: 'SAFISH PLUS POS'
   });
 
   // Show window when ready
