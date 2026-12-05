@@ -1,3 +1,5 @@
+import romanToUrdu from '../../../shared/fish-transliterations.json';
+
 /**
  * Static fish name transliteration map for cross-script search.
  *
@@ -8,66 +10,6 @@
  *   import { getTransliterations } from '../utils/fishTransliterations';
  *   const mapped = getTransliterations('rohu'); // ['روہو']
  */
-
-// Roman → Urdu (one Roman key can map to multiple Urdu spellings)
-const romanToUrdu = {
-  // ── Freshwater / farmed ──────────────────────────────────
-  rohu: ['روہو', 'رہو'],
-  rahu: ['راہو', 'رہو', 'روہو'],
-  thaila: ['تھیلا'],
-  thela: ['تھیلا'],
-  katla: ['کٹلا', 'تھیلا'],
-  gulfam: ['گلفام'],
-  'common carp': ['گلفام'],
-  mori: ['موری', 'مُری'],
-  mrigal: ['موری'],
-  singhara: ['سنگھاڑا', 'سنگھارا'],
-  singhari: ['سنگھاڑی', 'سنگھاڑا'],
-  sole: ['سول'],
-  sol: ['سول'],
-  tilapia: ['چڑا', 'دہیا'],
-  dahia: ['دہیا'],
-  chira: ['چڑا'],
-  mahseer: ['مہاشیر', 'ماہی شیر'],
-  mahasher: ['مہاشیر'],
-  'grass carp': ['گراس کارپ'],
-  'silver carp': ['سلور کارپ'],
-  silver: ['سلور'],
-  bighead: ['بگ ہیڈ'],
-
-  // ── Marine / sea fish ────────────────────────────────────
-  mushka: ['مشکا', 'مسکا'],
-  muska: ['مسکا', 'مشکا'],
-  pomfret: ['پاپلیٹ'],
-  paplet: ['پاپلیٹ'],
-  surmai: ['سرمئی', 'سُرمئی'],
-  'king fish': ['سُرمئی'],
-  palla: ['پلا'],
-  sardine: ['پلا', 'تارلی'],
-  tarli: ['تارلی'],
-  tuna: ['ٹیونا'],
-  heera: ['ہیرا'],
-  'red snapper': ['ہیرا'],
-  dangri: ['ڈنگری'],
-  barramundi: ['ڈنگری'],
-  khagga: ['کھگا'],
-  catfish: ['کھگا', 'سنگھاڑا'],
-  bhangra: ['بھانگڑا'],
-  mackerel: ['بھانگڑا'],
-  salmon: ['سامن'],
-  rawas: ['راواس'],
-  prawn: ['جھینگا'],
-  jhinga: ['جھینگا'],
-  shrimp: ['جھینگا'],
-  crab: ['کیکڑا'],
-  lobster: ['لابسٹر'],
-
-  // ── Generic / category terms ─────────────────────────────
-  machli: ['مچھلی'],
-  machhli: ['مچھلی'],
-  fish: ['مچھلی'],
-  desi: ['دیسی']
-};
 
 // Build reverse map: Urdu → list of Roman keys
 const urduToRoman = {};

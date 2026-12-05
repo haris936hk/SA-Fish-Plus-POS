@@ -28,6 +28,11 @@ const DEFAULT_CONFIG = {
     warningThreshold: 10,
     criticalThreshold: 5
   },
+  receiptPrinter: {
+    deviceName: '',
+    paperWidth: 80,
+    printableWidth: 70
+  },
   window: {
     defaultWidth: 1920,
     defaultHeight: 1080,
@@ -75,12 +80,19 @@ function loadConfig() {
   return config;
 }
 
-function saveConfig() {
+function saveConfig(value = config) {
+  const filePath = getConfigPath();
+  const temporaryPath = `${filePath}.${process.pid}.tmp`;
   try {
-    const filePath = getConfigPath();
-    fs.writeFileSync(filePath, JSON.stringify(config, null, 2), 'utf8');
+    fs.writeFileSync(temporaryPath, JSON.stringify(value, null, 2), 'utf8');
+    fs.renameSync(temporaryPath, filePath);
   } catch (error) {
-    console.error('Failed to save config:', error);
+    try {
+      fs.rmSync(temporaryPath, { force: true });
+    } catch {
+      // Keep the original write error for the caller.
+    }
+    throw error;
   }
 }
 
@@ -92,13 +104,9 @@ function getConfig() {
 }
 
 function updateConfig(newConfig) {
-  if (!config) {
-    loadConfig();
-  }
-  Object.keys(newConfig).forEach((key) => {
-    config[key] = newConfig[key];
-  });
-  saveConfig();
+  const nextConfig = { ...getConfig(), ...newConfig };
+  saveConfig(nextConfig);
+  config = nextConfig;
   return config;
 }
 

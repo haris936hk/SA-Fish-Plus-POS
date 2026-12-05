@@ -15,6 +15,7 @@ import {
   LoadingOverlay,
   ActionIcon,
   Modal,
+  Alert,
   Badge,
   Paper,
   TextInput,
@@ -30,22 +31,26 @@ import {
   IconTrash,
   IconX,
   IconCash,
-  IconDeviceMobile
+  IconDeviceMobile,
+  IconPrinter,
+  IconFileTypePdf
 } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import { useElectron } from '../hooks/useElectron';
 import { useNotification } from '../hooks/useNotification';
+import { useReceiptActions } from '../hooks/useReceiptActions';
 import { formatCurrency } from '../utils/stockStatus';
-import { buildPrintOpts } from '../utils/receiptHelpers';
 import PageHeader from './PageHeader';
 import DataTable from './DataTable';
+import ReceiptPrinterSettings from './ReceiptPrinterSettings';
 
 export default function Sales() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
 
   // ==================== STATE ====================
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
   // Data
   const [fishList, setFishList] = useState([]);
@@ -61,15 +66,19 @@ export default function Sales() {
   // UI
   const [checkoutModalOpen, setCheckoutModalOpen] = useState(false);
   const [clearCartModalOpen, setClearCartModalOpen] = useState(false);
+  const [printerSettingsOpen, setPrinterSettingsOpen] = useState(false);
+  const [lastReceipt, setLastReceipt] = useState(null);
+  const [receiptError, setReceiptError] = useState('');
   const searchInputRef = useRef(null);
-  const dialogOpen = checkoutModalOpen || clearCartModalOpen;
+  const dialogOpen = checkoutModalOpen || clearCartModalOpen || printerSettingsOpen;
 
   const electron = useElectron();
   const { showSuccess, showError, showWarning } = useNotification();
+  const { pending: receiptPending, runReceiptAction } = useReceiptActions();
 
   // ==================== CHECKOUT HANDLER (defined early for useHotkeys) ====================
   const handleCheckoutClick = useCallback(() => {
-    if (cart.length === 0 || submitting) return;
+    if (cart.length === 0 || submitting || receiptPending) return;
 
     // Validate: every item must have a selling price > 0
     const zeroPriceItems = cart.filter(
@@ -86,7 +95,7 @@ export default function Sales() {
     }
 
     setCheckoutModalOpen(true);
-  }, [cart, submitting, showWarning, t]);
+  }, [cart, submitting, receiptPending, showWarning, t]);
 
   // Use ref to always get latest function in useHotkeys
   const handleCheckoutRef = useRef(handleCheckoutClick);
@@ -369,7 +378,18 @@ export default function Sales() {
 
   // ==================== CHECKOUT ====================
 
+  const handleReceipt = async (invoiceId, action, announce = true) => {
+    const result = await runReceiptAction(invoiceId, action);
+    if (action === 'print') setReceiptError(result.success ? '' : result.message);
+    if (!result.success && action === 'pdf') showError(result.message);
+    if (result.success && !result.canceled && announce) {
+      showSuccess(t(action === 'print' ? 'receipt.sentToPrinter' : 'receipt.pdfSaved'));
+    }
+  };
+
   const confirmCheckout = async (isOnline) => {
+    if (submittingRef.current || cart.length === 0) return;
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const saleItems = cart.map((item) => ({
@@ -392,18 +412,9 @@ export default function Sales() {
         setDiscount(0);
         setCheckoutModalOpen(false);
 
-        // Print receipt
-        try {
-          if (result.data && result.data.invoiceId) {
-            const config = await electron.getConfig();
-            const printOpts = buildPrintOpts(t, i18n, config.data?.shop);
-            printOpts.showPaymentInfo = isOnline;
-            await electron.printReceipt(result.data.invoiceId, printOpts);
-          }
-        } catch (printError) {
-          console.log('Print failed:', printError);
-        }
-
+        setLastReceipt({ id: result.data.invoiceId, number: result.data.invoiceNumber });
+        setReceiptError('');
+        void handleReceipt(result.data.invoiceId, 'print', false);
         loadData(); // Refresh stock
       } else {
         showError(result.error);
@@ -412,6 +423,7 @@ export default function Sales() {
       console.error(error);
       showError(t('errors.saveFailed'));
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
       searchInputRef.current?.focus();
     }
@@ -457,8 +469,42 @@ export default function Sales() {
   return (
     <div className="pos-page pos-workspace">
       <LoadingOverlay visible={loading} />
-      <PageHeader title={t('sales.title')} />
-
+      <PageHeader title={t('sales.title')}>
+        <Group gap="xs">
+          {lastReceipt && (
+            <>
+              <Button
+                variant="default"
+                leftSection={<IconPrinter size={17} />}
+                onClick={() => handleReceipt(lastReceipt.id, 'print')}
+                loading={receiptPending?.action === 'print'}
+                disabled={Boolean(receiptPending)}
+              >
+                {t('receipt.reprint')}
+              </Button>
+              <Button
+                variant="default"
+                leftSection={<IconFileTypePdf size={17} />}
+                onClick={() => handleReceipt(lastReceipt.id, 'pdf')}
+                loading={receiptPending?.action === 'pdf'}
+                disabled={Boolean(receiptPending)}
+              >
+                {t('receipt.savePdf')}
+              </Button>
+            </>
+          )}
+          <ReceiptPrinterSettings onOpenChange={setPrinterSettingsOpen} />
+        </Group>
+      </PageHeader>
+      {receiptError && lastReceipt && (
+        <Alert
+          color="orange"
+          title={t('receipt.saleSaved', { invoice: lastReceipt.number })}
+          role="status"
+        >
+          {receiptError}
+        </Alert>
+      )}
       <div className="sales-layout">
         <Paper component="section" className="pos-panel sales-catalog" withBorder>
           <header className="pos-panel-header">
@@ -710,7 +756,7 @@ export default function Sales() {
               <Button
                 size="lg"
                 className="sales-checkout"
-                disabled={cart.length === 0}
+                disabled={cart.length === 0 || Boolean(receiptPending)}
                 onClick={handleCheckoutClick}
                 rightSection={<Kbd size="xs">F10</Kbd>}
               >

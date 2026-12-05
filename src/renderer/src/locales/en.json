@@ -218,6 +218,34 @@
         "discount": "Discount",
         "afterDiscount": "After Discount"
     },
+    "receipt": {
+        "settings": "Receipt printer",
+        "printer": "Printer",
+        "selectPrinter": "Select a receipt printer",
+        "paperWidth": "Paper roll (mm)",
+        "printableWidth": "Printable width",
+        "printableWidthHint": "Use a smaller width if your printer clips the edges.",
+        "refreshPrinters": "Refresh printers",
+        "loadingPrinters": "Checking installed printers…",
+        "noPrinters": "No printers were found. You can still save a receipt as a PDF.",
+        "reprint": "Reprint receipt",
+        "savePdf": "Save receipt PDF",
+        "saleSaved": "Sale {{invoice}} is saved",
+        "sentToPrinter": "Receipt sent to the printer",
+        "pdfSaved": "Receipt PDF saved",
+        "errors": {
+            "printerListFailed": "Could not list installed printers.",
+            "settingsSaveFailed": "Could not save the printer settings.",
+            "invalidSettings": "Check the selected roll and printable width.",
+            "printerNotSelected": "Select a printer in Receipt printer settings, then reprint the receipt.",
+            "printerUnavailable": "The selected printer is unavailable. Check the connection or select another printer.",
+            "alreadyPrinting": "A receipt is already being processed.",
+            "receiptNotFound": "The saved receipt could not be found.",
+            "printFailed": "The receipt could not be sent to the printer. Check the printer and try reprinting.",
+            "printStatusUnknown": "The printer did not respond. Check whether the receipt printed before retrying.",
+            "pdfFailed": "Could not save the receipt PDF."
+        }
+    },
     "reports": {
         "title": "Reports & Analytics",
         "dailySales": "Daily Sales",

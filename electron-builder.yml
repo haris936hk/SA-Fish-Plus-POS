@@ -5,6 +5,7 @@ directories:
   buildResources: resources
 files:
   - src/main/**/*
+  - src/shared/**/*
   - src/renderer/dist/**/*
   - package.json
   - node_modules/**/*

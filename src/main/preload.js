@@ -40,7 +40,10 @@ contextBridge.exposeInMainWorld('electron', {
   exportCsv: (type, date, filter) => ipcRenderer.invoke('export-csv', type, date, filter),
 
   // ==================== PRINTING ====================
-  printReceipt: (invoiceId, opts) => ipcRenderer.invoke('print-receipt', invoiceId, opts),
+  getReceiptPrinters: () => ipcRenderer.invoke('get-receipt-printers'),
+  saveReceiptPrinter: (settings) => ipcRenderer.invoke('save-receipt-printer', settings),
+  printReceipt: (invoiceId) => ipcRenderer.invoke('print-receipt', invoiceId),
+  saveReceiptPdf: (invoiceId) => ipcRenderer.invoke('save-receipt-pdf', invoiceId),
 
   // ==================== ANALYTICS ====================
   getProductPerformance: (filter) => ipcRenderer.invoke('get-product-performance', filter),

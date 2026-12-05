@@ -46,7 +46,10 @@ export function useElectron() {
     exportCsv: api.exportCsv,
 
     // Printing
+    getReceiptPrinters: api.getReceiptPrinters,
+    saveReceiptPrinter: api.saveReceiptPrinter,
     printReceipt: api.printReceipt,
+    saveReceiptPdf: api.saveReceiptPdf,
 
     // Utility
     openFile: api.openFile,
@@ -103,7 +106,10 @@ function getMockApi() {
       mockResponse({ totalValue: 0, totalQuantity: 0, items: [], lowStockItems: [] }),
     getSupplierReport: () => mockResponse({ totalSpend: 0, restockCount: 0, restocks: [] }),
     exportCsv: () => mockError('Not available in browser mode'),
+    getReceiptPrinters: () => mockError('Not available in browser mode'),
+    saveReceiptPrinter: () => mockError('Not available in browser mode'),
     printReceipt: () => mockError('Not available in browser mode'),
+    saveReceiptPdf: () => mockError('Not available in browser mode'),
     getProductPerformance: () => mockResponse({ summary: {}, products: [] }),
     getSalesTrends: () => mockResponse({ currentPeriod: {}, dailyTrends: [], topProducts: [] })
   };

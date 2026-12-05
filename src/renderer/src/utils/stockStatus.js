@@ -85,7 +85,7 @@ export function formatCurrency(value, currency = 'PKR') {
     style: 'currency',
     currency: currency,
     minimumFractionDigits: 0,
-    maximumFractionDigits: 0
+    maximumFractionDigits: 2
   }).format(value);
 }
 

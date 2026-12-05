@@ -1,14 +1,14 @@
 // Comprehensive IPC handlers for SA Fish Plus
 // Implements all database operations exposed to renderer
 
-const { ipcMain, dialog, app, BrowserWindow, shell } = require('electron');
+const { ipcMain, dialog, app, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { Worker } = require('worker_threads');
 const { getDb, logActivityToDb } = require('./database');
 const { logInfo, logError, logInventory, logSale } = require('./logger');
 const { getConfig, updateConfig, getStockThresholds } = require('./config');
-const { generateReceiptHtml } = require('./receipt-template');
+const { registerReceiptHandlers } = require('./receipt-printing');
 const {
   validateFishData,
   validateSupplierData,
@@ -1418,56 +1418,7 @@ function registerIpcHandlers() {
     }
   });
 
-  // ==================== PRINTING HANDLERS ====================
-
-  // Print receipt using system printer
-  ipcMain.handle('print-receipt', async (event, invoiceId, opts) => {
-    try {
-      if (!invoiceId) {
-        return { success: false, error: 'Invoice ID is required' };
-      }
-
-      const db = getDb();
-      const invoiceData = db.prepare('SELECT * FROM invoices WHERE id = ?').get(invoiceId);
-
-      if (!invoiceData) {
-        return { success: false, error: `Invoice not found for ID: ${invoiceId}` };
-      }
-
-      const items = db
-        .prepare(
-          `
-                SELECT s.* 
-                FROM sales s 
-                WHERE s.invoice_id = ?
-            `
-        )
-        .all(invoiceId);
-
-      if (!items || items.length === 0) {
-        return { success: false, error: `No items found for invoice: ${invoiceId}` };
-      }
-
-      // Merge shop config with opts
-      const config = getConfig();
-      const printOpts = {
-        ...opts,
-        shop: opts.shop || config.shop || {}
-      };
-
-      // Generate receipt HTML
-      const html = generateReceiptHtml(invoiceData, items, printOpts);
-
-      // Generate PDF and open in system viewer for preview + print
-      await printReceiptHtml(html, items.length, invoiceData.invoice_number);
-
-      logInfo(`Receipt printed for invoice: ${invoiceData.invoice_number}`);
-      return { success: true };
-    } catch (error) {
-      logError('Failed to print receipt', error);
-      return { success: false, error: error.message };
-    }
-  });
+  registerReceiptHandlers();
 
   // ==================== ANALYTICS HANDLERS ====================
 
@@ -1669,77 +1620,6 @@ function registerIpcHandlers() {
 
   console.log('IPC handlers registered');
   logInfo('IPC handlers registered');
-}
-
-/**
- * Generate a PDF from HTML content, save to Documents, and open in system viewer.
- * Uses printToPDF for full preview support — the user prints from their PDF reader.
- *
- * @param {string} html - Complete HTML document string
- * @param {number} itemCount - Number of item rows (for page height calculation)
- * @param {string} invoiceNumber - Invoice number used as PDF filename
- * @returns {Promise<void>}
- */
-function printReceiptHtml(html, _itemCount = 1, invoiceNumber = 'receipt') {
-  return new Promise((resolve, reject) => {
-    const printWindow = new BrowserWindow({
-      show: false,
-      width: 300,
-      height: 600,
-      webPreferences: {
-        nodeIntegration: false,
-        contextIsolation: true
-      }
-    });
-
-    // Load the HTML string directly via data URL — no temp file needed
-    printWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
-
-    printWindow.webContents.on('did-finish-load', async () => {
-      try {
-        // Small delay to ensure content is fully rendered before PDF capture
-        await new Promise((r) => setTimeout(r, 500));
-
-        // Generate PDF — page size is defined in the CSS @page rule
-        const pdfBuffer = await printWindow.webContents.printToPDF({
-          printBackground: true,
-          preferCSSPageSize: true,
-          margins: { top: 0, bottom: 0, left: 0, right: 0 }
-        });
-
-        // Save to Documents folder with invoice number as filename
-        const pdfPath = path.join(app.getPath('documents'), `${invoiceNumber}.pdf`);
-        fs.writeFileSync(pdfPath, pdfBuffer);
-
-        // Open PDF in default system viewer for preview + print
-        await shell.openPath(pdfPath);
-
-        resolve();
-      } catch (err) {
-        reject(new Error(`Failed to generate PDF: ${err.message}`));
-      } finally {
-        if (!printWindow.isDestroyed()) {
-          printWindow.close();
-        }
-      }
-    });
-
-    // Handle load errors
-    printWindow.webContents.on('did-fail-load', (event, errorCode, errorDescription) => {
-      if (!printWindow.isDestroyed()) {
-        printWindow.close();
-      }
-      reject(new Error(`Failed to load receipt: ${errorDescription}`));
-    });
-
-    // Safety timeout — close the window if PDF generation takes too long
-    setTimeout(() => {
-      if (!printWindow.isDestroyed()) {
-        printWindow.close();
-        reject(new Error('PDF generation timed out'));
-      }
-    }, 30000);
-  });
 }
 
 module.exports = {

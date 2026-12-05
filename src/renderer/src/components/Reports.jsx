@@ -47,6 +47,7 @@ import {
   IconReportAnalytics,
   IconTruck,
   IconPrinter,
+  IconFileTypePdf,
   IconCheck
 } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
@@ -54,14 +55,15 @@ import { useElectron } from '../hooks/useElectron';
 import { useNotification } from '../hooks/useNotification';
 import { notifications } from '@mantine/notifications';
 import { formatCurrency, getStockStatus, formatDateTime } from '../utils/stockStatus';
-import { buildPrintOpts } from '../utils/receiptHelpers';
+import { useReceiptActions } from '../hooks/useReceiptActions';
 
 import PageHeader from './PageHeader';
 import DataTable from './DataTable';
 import MetricCard from './MetricCard';
+import ReceiptPrinterSettings from './ReceiptPrinterSettings';
 
 export default function Reports() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
 
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -85,6 +87,7 @@ export default function Reports() {
 
   const electron = useElectron();
   const { showSuccess, showError, showWarning } = useNotification();
+  const { pending: receiptPending, runReceiptAction } = useReceiptActions();
 
   // Helper to get display name
   const getDisplayName = (item, nameField = 'fish_name') => {
@@ -300,23 +303,62 @@ export default function Reports() {
     };
   };
 
+  const handleReceipt = async (invoiceId, action) => {
+    const result = await runReceiptAction(invoiceId, action);
+    if (!result.success) {
+      showError(result.message);
+    } else if (!result.canceled) {
+      showSuccess(t(action === 'print' ? 'receipt.sentToPrinter' : 'receipt.pdfSaved'));
+    }
+  };
+
+  const renderReceiptActions = (invoiceId) => (
+    <Group gap={4} justify="center" wrap="nowrap">
+      <ActionIcon
+        variant="subtle"
+        size={32}
+        onClick={() => handleReceipt(invoiceId, 'print')}
+        loading={receiptPending?.invoiceId === invoiceId && receiptPending.action === 'print'}
+        disabled={Boolean(receiptPending)}
+        aria-label={t('receipt.reprint')}
+        title={t('receipt.reprint')}
+      >
+        <IconPrinter size={16} />
+      </ActionIcon>
+      <ActionIcon
+        variant="subtle"
+        size={32}
+        onClick={() => handleReceipt(invoiceId, 'pdf')}
+        loading={receiptPending?.invoiceId === invoiceId && receiptPending.action === 'pdf'}
+        disabled={Boolean(receiptPending)}
+        aria-label={t('receipt.savePdf')}
+        title={t('receipt.savePdf')}
+      >
+        <IconFileTypePdf size={16} />
+      </ActionIcon>
+    </Group>
+  );
+
   return (
     <Box className="pos-page pos-workspace reports-page">
       <LoadingOverlay visible={loading} zIndex={1000} overlayProps={{ radius: 'sm', blur: 2 }} />
 
       <Stack gap={16} className="reports-layout">
         <PageHeader title={t('reports.title')}>
-          <Button
-            leftSection={<IconFileExport size={16} />}
-            onClick={handleExport}
-            loading={exporting}
-            variant="default"
-            disabled={
-              !['daily', 'inventory', 'supplier', 'lifetime', 'performance'].includes(activeTab)
-            }
-          >
-            {t('reports.exportCSV')}
-          </Button>
+          <Group gap="xs">
+            <ReceiptPrinterSettings />
+            <Button
+              leftSection={<IconFileExport size={16} />}
+              onClick={handleExport}
+              loading={exporting}
+              variant="default"
+              disabled={
+                !['daily', 'inventory', 'supplier', 'lifetime', 'performance'].includes(activeTab)
+              }
+            >
+              {t('reports.exportCSV')}
+            </Button>
+          </Group>
         </PageHeader>
 
         <Tabs className="reports-tabs" value={activeTab} onChange={setActiveTab}>
@@ -458,50 +500,7 @@ export default function Reports() {
                                   ) : null}
                                 </div>
                               </Table.Td>
-                              <Table.Td>
-                                <div style={{ display: 'flex', justifyContent: 'center' }}>
-                                  <ActionIcon
-                                    variant="subtle"
-                                    size={32}
-                                    onClick={async () => {
-                                      try {
-                                        const config = await electron.getConfig();
-                                        const printOpts = buildPrintOpts(
-                                          t,
-                                          i18n,
-                                          config.data?.shop
-                                        );
-                                        printOpts.showPaymentInfo = !!invoice.is_online_payment;
-                                        const result = await electron.printReceipt(
-                                          invoice.id,
-                                          printOpts
-                                        );
-                                        if (!result.success) {
-                                          showError(
-                                            result.error ||
-                                              t('errors.printFailed', 'Failed to print receipt')
-                                          );
-                                        } else {
-                                          showSuccess(
-                                            t(
-                                              'sales.receiptSaved',
-                                              'Receipt Generated Successfully'
-                                            )
-                                          );
-                                        }
-                                      } catch (error) {
-                                        console.error('Print Error:', error);
-                                        showError(
-                                          t('errors.printFailed', 'Failed to print receipt')
-                                        );
-                                      }
-                                    }}
-                                    title={t('common.print', 'Print')}
-                                  >
-                                    <IconPrinter size={16} />
-                                  </ActionIcon>
-                                </div>
-                              </Table.Td>
+                              <Table.Td>{renderReceiptActions(invoice.id)}</Table.Td>
                             </Table.Tr>
                           ))
                         )}
@@ -628,50 +627,7 @@ export default function Reports() {
                                   ) : null}
                                 </div>
                               </Table.Td>
-                              <Table.Td>
-                                <div style={{ display: 'flex', justifyContent: 'center' }}>
-                                  <ActionIcon
-                                    variant="subtle"
-                                    size={32}
-                                    onClick={async () => {
-                                      try {
-                                        const config = await electron.getConfig();
-                                        const printOpts = buildPrintOpts(
-                                          t,
-                                          i18n,
-                                          config.data?.shop
-                                        );
-                                        printOpts.showPaymentInfo = !!sale.is_online_payment;
-                                        const result = await electron.printReceipt(
-                                          sale.id,
-                                          printOpts
-                                        );
-                                        if (!result.success) {
-                                          showError(
-                                            result.error ||
-                                              t('errors.printFailed', 'Failed to print receipt')
-                                          );
-                                        } else {
-                                          showSuccess(
-                                            t(
-                                              'sales.receiptSaved',
-                                              'Receipt Generated Successfully'
-                                            )
-                                          );
-                                        }
-                                      } catch (error) {
-                                        console.error('Print Error:', error);
-                                        showError(
-                                          t('errors.printFailed', 'Failed to print receipt')
-                                        );
-                                      }
-                                    }}
-                                    title={t('common.print', 'Print')}
-                                  >
-                                    <IconPrinter size={16} />
-                                  </ActionIcon>
-                                </div>
-                              </Table.Td>
+                              <Table.Td>{renderReceiptActions(sale.id)}</Table.Td>
                             </Table.Tr>
                           ))
                         )}
