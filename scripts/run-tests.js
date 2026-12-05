@@ -28,7 +28,11 @@ const filterArgs = args.filter((a) => !a.startsWith('--'));
 
 let testFiles = collectTestFiles(testsDir);
 if (unitOnly) {
-  testFiles = testFiles.filter((file) => !path.basename(file).includes('integration'));
+  testFiles = testFiles.filter(
+    (file) =>
+      !path.basename(file).includes('integration') &&
+      !path.basename(file).includes('reconciliation')
+  );
 }
 if (filterArgs.length > 0) {
   testFiles = testFiles.filter((file) =>

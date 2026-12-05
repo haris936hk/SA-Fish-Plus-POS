@@ -64,6 +64,25 @@ function hashCanonicalPayload(obj) {
   return crypto.createHash('sha256').update(JSON.stringify(obj)).digest('hex');
 }
 
+class AbortTransaction extends Error {
+  constructor(response) {
+    super(response?.error || 'Transaction aborted');
+    this.response = response;
+  }
+}
+
+function runAtomicResult(db, fn) {
+  const tx = db.transaction(fn);
+  try {
+    return tx();
+  } catch (err) {
+    if (err instanceof AbortTransaction) {
+      return err.response;
+    }
+    throw err;
+  }
+}
+
 function generateInvoiceNumber(db, now = new Date()) {
   const datePrefix = getBusinessDateCompact(now);
   const prefix = `INV-${datePrefix}-`;
@@ -717,20 +736,41 @@ function registerIpcHandlers(deps = {}) {
 
   // ==================== SUPPLIER HANDLERS ====================
 
-  handle('get-suppliers', { requireAuth: false }, () => {
+  handle('get-suppliers', { requireAuth: false }, (event) => {
     const db = getDb();
+    const senderId = event?.sender?.id ?? null;
+    const isAuthed = authChecker(senderId).success;
+
+    if (isAuthed) {
+      const suppliers = db
+        .prepare(
+          `SELECT s.id, s.name, s.mobile, s.shop_name, s.address, s.created_at, s.updated_at,
+                  COUNT(rh.id) as total_restocks,
+                  COALESCE(SUM(rh.total_amount), 0) as total_spent,
+                  MAX(rh.restock_date) as last_restock_date
+           FROM suppliers s
+           LEFT JOIN restock_history rh ON s.id = rh.supplier_id
+           GROUP BY s.id
+           ORDER BY s.name ASC, s.id ASC`
+        )
+        .all();
+      return { success: true, data: suppliers };
+    }
+
+    // Unauthenticated callers receive contact directory fields only (no wholesale spend totals)
     const suppliers = db
       .prepare(
-        `SELECT s.id, s.name, s.mobile, s.shop_name, s.address, s.created_at, s.updated_at,
-                COUNT(rh.id) as total_restocks,
-                COALESCE(SUM(rh.total_amount), 0) as total_spent,
-                MAX(rh.restock_date) as last_restock_date
+        `SELECT s.id, s.name, s.mobile, s.shop_name, s.address
          FROM suppliers s
-         LEFT JOIN restock_history rh ON s.id = rh.supplier_id
-         GROUP BY s.id
          ORDER BY s.name ASC, s.id ASC`
       )
-      .all();
+      .all()
+      .map((row) => ({
+        ...row,
+        total_restocks: null,
+        total_spent: null,
+        last_restock_date: null
+      }));
     return { success: true, data: suppliers };
   });
 
@@ -903,7 +943,7 @@ function registerIpcHandlers(deps = {}) {
         })
       : null;
 
-    const tx = db.transaction(() => {
+    const outcome = runAtomicResult(db, () => {
       // 1. Idempotency enforcement inside transaction
       if (v.requestId) {
         const existingKey = db
@@ -913,18 +953,15 @@ function registerIpcHandlers(deps = {}) {
           .get('record-transaction', v.requestId);
         if (existingKey) {
           if (existingKey.payload_hash !== payloadHash) {
-            return createFailure(ERROR_CODES.IDEMPOTENCY_CONFLICT, {
-              category: ERROR_CATEGORIES.VALIDATION
-            });
+            throw new AbortTransaction(
+              createFailure(ERROR_CODES.IDEMPOTENCY_CONFLICT, {
+                category: ERROR_CATEGORIES.VALIDATION
+              })
+            );
           }
           return { ...JSON.parse(existingKey.response_json), _replayed: true };
         }
       }
-
-      // 2. Authoritative existence & stock verification + FIFO cost deduction inside transaction
-      let subtotalPaisa = 0;
-      let totalLineProfitPaisa = 0;
-      const saleItemsData = [];
 
       const selectFish = db.prepare('SELECT * FROM fish_inventory WHERE id = ?');
       const selectBatches = db.prepare(
@@ -940,29 +977,43 @@ function registerIpcHandlers(deps = {}) {
         'UPDATE fish_inventory SET quantity = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
       );
 
+      // 2. Authoritative existence & stock verification for ALL items BEFORE mutating any row
+      const resolvedItems = [];
       for (const item of v.items) {
         const fish = selectFish.get(item.fish_id);
         if (!fish) {
-          return createFailure(ERROR_CODES.FISH_NOT_FOUND, {
-            category: ERROR_CATEGORIES.BUSINESS,
-            params: { id: item.fish_id }
-          });
+          throw new AbortTransaction(
+            createFailure(ERROR_CODES.FISH_NOT_FOUND, {
+              category: ERROR_CATEGORIES.BUSINESS,
+              params: { id: item.fish_id }
+            })
+          );
         }
 
         const unitType = fish.unit_type || 'kg';
         const availableUnits = toQuantityUnits(fish.quantity, unitType);
-        if (item.quantityUnits > availableUnits) {
-          return createFailure(ERROR_CODES.INSUFFICIENT_STOCK, {
-            category: ERROR_CATEGORIES.BUSINESS,
-            params: {
-              name: fish.name,
-              available: fromQuantityUnits(availableUnits, unitType)
-            }
-          });
+        const itemQtyUnits = toQuantityUnits(item.quantity, unitType);
+        if (itemQtyUnits > availableUnits) {
+          throw new AbortTransaction(
+            createFailure(ERROR_CODES.INSUFFICIENT_STOCK, {
+              category: ERROR_CATEGORIES.BUSINESS,
+              params: {
+                name: fish.name,
+                available: fromQuantityUnits(availableUnits, unitType)
+              }
+            })
+          );
         }
+        resolvedItems.push({ item, fish, unitType, availableUnits, itemQtyUnits });
+      }
 
-        // FIFO exact fixed-point cost calculation
-        let remainingToDeductUnits = item.quantityUnits;
+      // 3. Apply FIFO batch deductions and stock updates atomically
+      let subtotalPaisa = 0;
+      let totalLineProfitPaisa = 0;
+      const saleItemsData = [];
+
+      for (const { item, fish, unitType, availableUnits, itemQtyUnits } of resolvedItems) {
+        let remainingToDeductUnits = itemQtyUnits;
         let exactCostPaisa = 0;
         const batches = selectBatches.all(item.fish_id);
 
@@ -986,9 +1037,9 @@ function registerIpcHandlers(deps = {}) {
           );
         }
 
-        const lineTotalPaisa = item.lineTotalPaisa;
+        const lineTotalPaisa = multiplyUnitsByPaisa(itemQtyUnits, item.sellingPricePaisa, unitType);
         const lineProfitPaisa = lineTotalPaisa - exactCostPaisa;
-        const nextStockQty = fromQuantityUnits(availableUnits - item.quantityUnits, unitType);
+        const nextStockQty = fromQuantityUnits(availableUnits - itemQtyUnits, unitType);
         updateFishStock.run(nextStockQty, item.fish_id);
 
         subtotalPaisa += lineTotalPaisa;
@@ -1006,10 +1057,12 @@ function registerIpcHandlers(deps = {}) {
       }
 
       if (v.discountPaisa > subtotalPaisa) {
-        return createFailure(ERROR_CODES.DISCOUNT_EXCEEDS_SUBTOTAL, {
-          category: ERROR_CATEGORIES.VALIDATION,
-          params: { max: fromPaisa(subtotalPaisa) }
-        });
+        throw new AbortTransaction(
+          createFailure(ERROR_CODES.DISCOUNT_EXCEEDS_SUBTOTAL, {
+            category: ERROR_CATEGORIES.VALIDATION,
+            params: { max: fromPaisa(subtotalPaisa) }
+          })
+        );
       }
 
       const invoiceTotalPaisa = subtotalPaisa - v.discountPaisa;
@@ -1069,8 +1122,6 @@ function registerIpcHandlers(deps = {}) {
 
       return response;
     });
-
-    const outcome = tx();
     if (!outcome.success) return outcome;
 
     // Post-commit side effects isolated so failures never fail a committed sale

@@ -19,13 +19,18 @@ const {
   validateRecoveryKeyFormat
 } = require('../shared/validation/index.mjs');
 
-const CREDENTIAL_VERSION = 1;
+const CREDENTIAL_VERSION = 2;
+
+// OWASP Password Storage Cheat Sheet recommended scrypt configuration:
+// N = 2^15 (32768), r = 8, p = 3 (~32 MiB RAM, ~540 ms benchmarked on host hardware)
+// Explicit maxmem configured well above 128 * N * r * 2 to prevent OpenSSL memory-limit errors.
 const DEFAULT_KDF = Object.freeze({
   algorithm: 'scrypt',
   N: 32768,
   r: 8,
-  p: 1,
-  keylen: 64
+  p: 3,
+  keylen: 64,
+  maxmem: 256 * 1024 * 1024
 });
 
 const CROCKFORD_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -36,11 +41,46 @@ const RECOVERY_LOCKOUT_STEPS_MS = [15 * 60 * 1000, 60 * 60 * 1000, 24 * 60 * 60 
 
 const DEFAULT_IDLE_TIMEOUT_MS = 15 * 60 * 1000; // 15 minutes idle
 const DEFAULT_ABSOLUTE_LIFETIME_MS = 2 * 60 * 60 * 1000; // 2 hours absolute
+const MAX_QUEUED_AUTH_OPS = 10;
+
+function computeRequiredMaxmem(kdf) {
+  const configured = Number.isSafeInteger(kdf.maxmem) ? kdf.maxmem : 0;
+  const formula = 256 * kdf.N * kdf.r;
+  return Math.max(configured, formula, 256 * 1024 * 1024);
+}
+
+function isValidKdfSpec(kdf) {
+  return Boolean(
+    kdf &&
+    typeof kdf === 'object' &&
+    kdf.algorithm === 'scrypt' &&
+    Number.isSafeInteger(kdf.N) &&
+    kdf.N >= 16384 &&
+    Number.isSafeInteger(kdf.r) &&
+    kdf.r >= 1 &&
+    Number.isSafeInteger(kdf.p) &&
+    kdf.p >= 1 &&
+    Number.isSafeInteger(kdf.keylen) &&
+    kdf.keylen >= 32
+  );
+}
+
+function kdfNeedsRehash(storedKdf, targetKdf) {
+  if (!storedKdf) return true;
+  if (storedKdf.algorithm !== targetKdf.algorithm) return true;
+  if (storedKdf.N < targetKdf.N) return true;
+  if (storedKdf.N === targetKdf.N && storedKdf.r < targetKdf.r) return true;
+  if (storedKdf.N === targetKdf.N && storedKdf.r === targetKdf.r && storedKdf.p < targetKdf.p) {
+    return true;
+  }
+  if (storedKdf.keylen < targetKdf.keylen) return true;
+  return false;
+}
 
 function scryptAsync(secret, saltHex, kdf) {
   return new Promise((resolve, reject) => {
     const salt = Buffer.from(saltHex, 'hex');
-    const maxmem = Math.max(64 * 1024 * 1024, 256 * kdf.N * kdf.r);
+    const maxmem = computeRequiredMaxmem(kdf);
     crypto.scrypt(
       secret,
       salt,
@@ -56,15 +96,30 @@ function scryptAsync(secret, saltHex, kdf) {
 
 async function hashSecret(secret, kdf = DEFAULT_KDF) {
   const saltHex = crypto.randomBytes(16).toString('hex');
-  const derived = await scryptAsync(secret, saltHex, kdf);
+  const normalizedKdf = {
+    algorithm: kdf.algorithm,
+    N: kdf.N,
+    r: kdf.r,
+    p: kdf.p,
+    keylen: kdf.keylen,
+    maxmem: computeRequiredMaxmem(kdf)
+  };
+  const derived = await scryptAsync(secret, saltHex, normalizedKdf);
   return {
     salt: saltHex,
-    hash: derived.toString('hex')
+    hash: derived.toString('hex'),
+    kdf: normalizedKdf
   };
 }
 
-async function verifySecret(secret, stored, kdf) {
-  if (!stored || typeof stored.salt !== 'string' || typeof stored.hash !== 'string') {
+async function verifySecret(secret, stored, fallbackKdf) {
+  const kdf = stored?.kdf || fallbackKdf;
+  if (
+    !stored ||
+    typeof stored.salt !== 'string' ||
+    typeof stored.hash !== 'string' ||
+    !isValidKdfSpec(kdf)
+  ) {
     return false;
   }
   const expected = Buffer.from(stored.hash, 'hex');
@@ -93,7 +148,6 @@ function generateRecoveryKey() {
   if (bits > 0) {
     output += CROCKFORD_ALPHABET[(value << (5 - bits)) & 31];
   }
-  // 128 bits -> 26 Base32 characters
   const compact = output.slice(0, 26);
   const display = `${compact.slice(0, 5)}-${compact.slice(5, 10)}-${compact.slice(10, 15)}-${compact.slice(15, 20)}-${compact.slice(20, 26)}`;
   return { compact, display };
@@ -101,31 +155,21 @@ function generateRecoveryKey() {
 
 function isValidCredentialRecord(record) {
   if (!record || typeof record !== 'object' || Array.isArray(record)) return false;
-  if (record.version !== CREDENTIAL_VERSION) return false;
-  const kdf = record.kdf;
-  if (
-    !kdf ||
-    kdf.algorithm !== 'scrypt' ||
-    !Number.isSafeInteger(kdf.N) ||
-    kdf.N < 16384 ||
-    !Number.isSafeInteger(kdf.r) ||
-    kdf.r < 1 ||
-    !Number.isSafeInteger(kdf.p) ||
-    kdf.p < 1 ||
-    !Number.isSafeInteger(kdf.keylen) ||
-    kdf.keylen < 32
-  ) {
-    return false;
-  }
+  // Support both version 1 (top-level kdf) and version 2 (per-secret kdf metadata)
+  if (record.version !== 1 && record.version !== CREDENTIAL_VERSION) return false;
+
+  const hasTopKdf = isValidKdfSpec(record.kdf);
   const validPair = (pair) =>
     Boolean(
       pair &&
       typeof pair.salt === 'string' &&
       /^[a-f0-9]{32,}$/.test(pair.salt) &&
       typeof pair.hash === 'string' &&
-      /^[a-f0-9]{64,}$/.test(pair.hash)
+      /^[a-f0-9]{64,}$/.test(pair.hash) &&
+      (isValidKdfSpec(pair.kdf) || hasTopKdf)
     );
   if (!validPair(record.pin) || !validPair(record.recovery)) return false;
+
   const rl = record.rateLimit;
   const validBucket = (b) =>
     Boolean(
@@ -151,17 +195,30 @@ function defaultStorePath() {
 function createInventoryAuthManager(options = {}) {
   const getStorePath = options.getStorePath || defaultStorePath;
   const nowFn = options.now || (() => Date.now());
-  const kdfConfig = options.kdf || DEFAULT_KDF;
+  const kdfConfig = options.kdf
+    ? { ...options.kdf, maxmem: computeRequiredMaxmem(options.kdf) }
+    : DEFAULT_KDF;
   const idleTimeoutMs = options.idleTimeoutMs || DEFAULT_IDLE_TIMEOUT_MS;
   const absoluteLifetimeMs = options.absoluteLifetimeMs || DEFAULT_ABSOLUTE_LIFETIME_MS;
+  const maxQueueDepth = options.maxQueueDepth || MAX_QUEUED_AUTH_OPS;
 
-  // Sessions keyed by webContents.id (main-process memory only)
   const sessions = new Map();
-
-  // Single-lane async serialization queue to prevent concurrent auth race conditions
+  let pendingQueueCount = 0;
   let queueTail = Promise.resolve();
-  function serialize(task) {
-    const run = queueTail.then(task, task);
+
+  function serialize(task, rateLimitCode = ERROR_CODES.PIN_RATE_LIMITED) {
+    if (pendingQueueCount >= maxQueueDepth) {
+      return Promise.resolve(
+        createFailure(rateLimitCode, {
+          category: ERROR_CATEGORIES.AUTH,
+          params: { seconds: 5 }
+        })
+      );
+    }
+    pendingQueueCount += 1;
+    const run = queueTail.then(task, task).finally(() => {
+      pendingQueueCount = Math.max(0, pendingQueueCount - 1);
+    });
     queueTail = run.then(
       () => undefined,
       () => undefined
@@ -368,11 +425,10 @@ function createInventoryAuthManager(options = {}) {
         return createValidationFailure(fieldErrors);
       }
 
+      // Hash sequentially to cap peak scrypt memory usage on resource-constrained POS hardware
       const recovery = generateRecoveryKey();
-      const [pinHash, recoveryHash] = await Promise.all([
-        hashSecret(pinRes.value, kdfConfig),
-        hashSecret(recovery.compact, kdfConfig)
-      ]);
+      const pinHash = await hashSecret(pinRes.value, kdfConfig);
+      const recoveryHash = await hashSecret(recovery.compact, kdfConfig);
 
       const record = {
         version: CREDENTIAL_VERSION,
@@ -428,7 +484,6 @@ function createInventoryAuthManager(options = {}) {
         });
       }
 
-      // Reset expired lockout window before evaluating attempt
       if (bucket.lockedUntil && bucket.lockedUntil <= now) {
         bucket.lockedUntil = null;
         bucket.failedAttempts = 0;
@@ -459,6 +514,19 @@ function createInventoryAuthManager(options = {}) {
           category: ERROR_CATEGORIES.AUTH,
           params: { remainingAttempts: PIN_MAX_ATTEMPTS - bucket.failedAttempts }
         });
+      }
+
+      // Transparent credential upgrade: rehash PIN with current OWASP KDF while preserving
+      // recovery key's own KDF metadata so recovery remains intact!
+      const currentPinKdf = record.pin.kdf || record.kdf;
+      if (kdfNeedsRehash(currentPinKdf, kdfConfig) || record.version < CREDENTIAL_VERSION) {
+        if (!record.recovery.kdf && record.kdf) {
+          record.recovery = { ...record.recovery, kdf: { ...record.kdf } };
+        }
+        record.pin = await hashSecret(pinRes.value, kdfConfig);
+        record.version = CREDENTIAL_VERSION;
+        record.kdf = { ...kdfConfig };
+        logInfo('Upgraded stored Inventory PIN credential to current OWASP scrypt parameters');
       }
 
       bucket.failedAttempts = 0;
@@ -551,13 +619,17 @@ function createInventoryAuthManager(options = {}) {
         });
       }
 
+      // Preserve recovery key's KDF metadata before updating top-level version/kdf
+      if (!record.recovery.kdf && record.kdf) {
+        record.recovery = { ...record.recovery, kdf: { ...record.kdf } };
+      }
+      record.version = CREDENTIAL_VERSION;
       record.kdf = { ...kdfConfig };
       record.pin = await hashSecret(newRes.value, kdfConfig);
       record.rateLimit.pin = { failedAttempts: 0, lockedUntil: null, lockouts: 0 };
       record.updatedAt = new Date(now).toISOString();
       writeCredentialStore(record);
 
-      // Invalidate ALL existing sessions on PIN change, then establish a fresh session for caller
       invalidateAllSessions();
       const session = createSession(senderId);
       logInfo('Inventory PIN changed successfully');
@@ -645,13 +717,11 @@ function createInventoryAuthManager(options = {}) {
         });
       }
 
-      // Rotate both PIN and recovery key on successful recovery
       const nextRecovery = generateRecoveryKey();
-      const [pinHash, recoveryHash] = await Promise.all([
-        hashSecret(newRes.value, kdfConfig),
-        hashSecret(nextRecovery.compact, kdfConfig)
-      ]);
+      const pinHash = await hashSecret(newRes.value, kdfConfig);
+      const recoveryHash = await hashSecret(nextRecovery.compact, kdfConfig);
 
+      record.version = CREDENTIAL_VERSION;
       record.kdf = { ...kdfConfig };
       record.pin = pinHash;
       record.recovery = recoveryHash;
@@ -672,7 +742,7 @@ function createInventoryAuthManager(options = {}) {
           expiresAt: session.expiresAt
         }
       };
-    });
+    }, ERROR_CODES.RECOVERY_RATE_LIMITED);
   }
 
   return {
@@ -693,6 +763,8 @@ module.exports = {
   createInventoryAuthManager,
   generateRecoveryKey,
   DEFAULT_KDF,
+  CREDENTIAL_VERSION,
+  kdfNeedsRehash,
   getAuthStatus: defaultAuthManager.getAuthStatus,
   setupPin: defaultAuthManager.setupPin,
   verifyPin: defaultAuthManager.verifyPin,

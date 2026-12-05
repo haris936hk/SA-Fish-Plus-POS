@@ -361,6 +361,15 @@ async function initializeDatabase(customDbPath = null) {
 
     return healthReport;
   } catch (error) {
+    if (db) {
+      try {
+        db.close();
+      } catch {
+        // Ignore close failure during error cleanup
+      }
+      db = null;
+    }
+    maintenanceMode = false;
     logError('Failed to initialize database', error);
     throw error;
   }

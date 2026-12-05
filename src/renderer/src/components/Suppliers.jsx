@@ -161,10 +161,18 @@ export default function Suppliers() {
                     <bdi>{supplier.address || '—'}</bdi>
                   </Table.Td>
                   <Table.Td className="pos-cell-number">
-                    <bdi dir="ltr">{supplier.total_restocks || 0}</bdi>
+                    <bdi dir="ltr">
+                      {supplier.total_restocks === null || supplier.total_restocks === undefined
+                        ? '—'
+                        : supplier.total_restocks}
+                    </bdi>
                   </Table.Td>
                   <Table.Td className="pos-cell-number" fw={600}>
-                    <bdi dir="ltr">{formatCurrency(supplier.total_spent || 0)}</bdi>
+                    <bdi dir="ltr">
+                      {supplier.total_spent === null || supplier.total_spent === undefined
+                        ? '—'
+                        : formatCurrency(supplier.total_spent)}
+                    </bdi>
                   </Table.Td>
                   <Table.Td>
                     <bdi dir="ltr">
@@ -224,6 +232,7 @@ export default function Suppliers() {
         }}
         onUnlocked={() => {
           setUnlockModalOpened(false);
+          void loadSuppliers();
           const fn = pendingActionRef.current;
           pendingActionRef.current = null;
           if (typeof fn === 'function') fn();

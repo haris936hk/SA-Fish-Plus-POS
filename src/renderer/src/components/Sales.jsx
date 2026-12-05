@@ -134,7 +134,9 @@ export default function Sales() {
       return;
     }
 
-    checkoutRequestIdRef.current = makeRequestId();
+    if (!checkoutRequestIdRef.current) {
+      checkoutRequestIdRef.current = makeRequestId();
+    }
     setCheckoutModalOpen(true);
   }, [cart, discount, submitting, receiptPending, showWarning, t, validationConfig]);
 
@@ -179,16 +181,18 @@ export default function Sales() {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const fishResult = await window.electron.getFishList();
+      const fishResult = await electron.getFishList();
       if (fishResult.success) {
         setFishList(fishResult.data);
+      } else {
+        showError(translateError(fishResult, t, 'errors.loadFailed'));
       }
-    } catch (error) {
-      console.error('Sales load error:', error);
+    } catch {
+      showError(t('errors.loadFailed'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [electron, showError, t]);
 
   useEffect(() => {
     loadData();
@@ -446,7 +450,7 @@ export default function Sales() {
       const result = await electron.recordTransaction({
         items: saleItems,
         isOnlinePayment: Boolean(isOnline),
-        discount: Math.max(0, Math.min(totals.discount, totals.subtotal)),
+        discount: Number(discount) || 0,
         requestId: checkoutRequestIdRef.current
       });
 

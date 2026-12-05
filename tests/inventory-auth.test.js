@@ -48,8 +48,10 @@ describe('Inventory PIN authentication, recovery, rate limiting & session securi
     assert.equal(rawDisk.includes('482917'), false);
     assert.equal(rawDisk.includes(setup.data.recoveryKey.replaceAll('-', '')), false);
     const parsed = JSON.parse(rawDisk);
-    assert.equal(parsed.version, 1);
+    assert.equal(parsed.version, 2);
     assert.equal(parsed.kdf.algorithm, 'scrypt');
+    assert.equal(parsed.pin.kdf.algorithm, 'scrypt');
+    assert.equal(parsed.recovery.kdf.algorithm, 'scrypt');
 
     // Second setup attempt blocked
     const dupSetup = await auth.setupPin(1, { pin: '739104', confirmPin: '739104' });
