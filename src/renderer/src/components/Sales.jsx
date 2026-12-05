@@ -12,17 +12,13 @@ import {
   Stack,
   Button,
   Table,
-  Card,
   LoadingOverlay,
-  Divider,
   ActionIcon,
-  ScrollArea,
   Modal,
-  Combobox,
-  useCombobox,
   Badge,
-  Grid,
-  Input,
+  Paper,
+  TextInput,
+  UnstyledButton,
   Kbd,
   NumberInput
 } from '@mantine/core';
@@ -30,6 +26,7 @@ import { useHotkeys } from '@mantine/hooks';
 import {
   IconShoppingCart,
   IconSearch,
+  IconPlus,
   IconTrash,
   IconX,
   IconCash,
@@ -40,6 +37,8 @@ import { useElectron } from '../hooks/useElectron';
 import { useNotification } from '../hooks/useNotification';
 import { formatCurrency } from '../utils/stockStatus';
 import { buildPrintOpts } from '../utils/receiptHelpers';
+import PageHeader from './PageHeader';
+import DataTable from './DataTable';
 
 export default function Sales() {
   const { t, i18n } = useTranslation();
@@ -51,18 +50,19 @@ export default function Sales() {
   // Data
   const [fishList, setFishList] = useState([]);
   const [cart, setCart] = useState([]);
+  const hasCartItems = cart.length > 0;
   const [discount, setDiscount] = useState(0);
 
   // Search
   const [searchQuery, setSearchQuery] = useState('');
-  const combobox = useCombobox({
-    onDropdownClose: () => combobox.resetSelectedOption()
-  });
+  const catalogRef = useRef(null);
+  const cartTableRef = useRef(null);
 
   // UI
   const [checkoutModalOpen, setCheckoutModalOpen] = useState(false);
   const [clearCartModalOpen, setClearCartModalOpen] = useState(false);
   const searchInputRef = useRef(null);
+  const dialogOpen = checkoutModalOpen || clearCartModalOpen;
 
   const electron = useElectron();
   const { showSuccess, showError, showWarning } = useNotification();
@@ -79,8 +79,7 @@ export default function Sales() {
       const names = zeroPriceItems.map((item) => item.name).join(', ');
       showWarning(
         t('sales.priceRequired', {
-          names,
-          defaultValue: `Please enter a selling price for: ${names}`
+          names
         })
       );
       return;
@@ -100,13 +99,15 @@ export default function Sales() {
       [
         'F1',
         (e) => {
+          if (dialogOpen) return;
           e.preventDefault();
-          searchInputRef.current?.focus();
+          searchInputRef.current?.focus({ preventScroll: true });
         }
       ],
       [
         'F10',
         (e) => {
+          if (dialogOpen) return;
           e.preventDefault();
           handleCheckoutRef.current();
         }
@@ -114,8 +115,9 @@ export default function Sales() {
       [
         'Escape',
         () => {
+          if (dialogOpen) return;
           setSearchQuery('');
-          searchInputRef.current?.focus();
+          searchInputRef.current?.focus({ preventScroll: true });
         }
       ]
       // 'Enter' logic handled in Input onKeyDown
@@ -143,9 +145,35 @@ export default function Sales() {
   }, [loadData]);
 
   useEffect(() => {
-    // Auto-focus search on load and after cart interactions
-    searchInputRef.current?.focus();
-  }, [cart.length, loading]);
+    if (!loading) searchInputRef.current?.focus({ preventScroll: true });
+  }, [loading]);
+
+  useEffect(() => {
+    catalogRef.current?.scrollTo(0, 0);
+  }, [searchQuery]);
+
+  const keepCartInputVisible = useCallback(() => {
+    const table = cartTableRef.current;
+    const focusedInput = document.activeElement;
+    if (!focusedInput?.matches('input') || !table?.contains(focusedInput)) return;
+
+    const inputRect = focusedInput.getBoundingClientRect();
+    const tableRect = table.getBoundingClientRect();
+    const visibleTop = tableRect.top + table.querySelector('thead').offsetHeight;
+    if (inputRect.top < visibleTop) {
+      table.scrollTop += inputRect.top - visibleTop;
+    } else if (inputRect.bottom > tableRect.bottom) {
+      table.scrollTop += Math.ceil(inputRect.bottom - tableRect.bottom);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!hasCartItems) return;
+
+    const observer = new ResizeObserver(keepCartInputVisible);
+    observer.observe(cartTableRef.current);
+    return () => observer.disconnect();
+  }, [hasCartItems, keepCartInputVisible]);
 
   // ==================== HELPERS ====================
   const getDisplayName = (item) => {
@@ -243,7 +271,7 @@ export default function Sales() {
       }
     });
     setSearchQuery('');
-    combobox.closeDropdown();
+    searchInputRef.current?.focus({ preventScroll: true });
   };
 
   const removeFromCart = (id) => {
@@ -389,423 +417,373 @@ export default function Sales() {
     }
   };
 
-  // ==================== RENDER ====================
+  const products = searchQuery.trim() ? filteredFish : fishList;
+  const quantityLabel = t('sales.quantityLabel');
+  const priceLabel = t('sales.priceLabel');
+
+  const handleCatalogKey = (event) => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+
+    const buttons = Array.from(catalogRef.current.querySelectorAll('button:enabled'));
+    const currentIndex = buttons.indexOf(event.target);
+    if (currentIndex < 0 && event.key === 'ArrowUp') return;
+
+    const nextIndex = currentIndex + (event.key === 'ArrowDown' ? 1 : -1);
+    event.preventDefault();
+    if (nextIndex < 0) {
+      searchInputRef.current?.focus({ preventScroll: true });
+    } else {
+      buttons[nextIndex]?.focus();
+    }
+  };
+
+  const handleSearchKey = (event) => {
+    if (event.key !== 'Enter') {
+      handleCatalogKey(event);
+      return;
+    }
+
+    event.preventDefault();
+    const firstInStock = filteredFish.find((fish) => fish.quantity > 0);
+    if (firstInStock) {
+      addToCart(firstInStock);
+    } else if (filteredFish.length > 0) {
+      showWarning(t('sales.noStock', { name: filteredFish[0].name }));
+    } else {
+      showWarning(t('sales.noProductFound'));
+    }
+  };
+
   return (
-    <Grid gutter="md" h="100%">
+    <div className="pos-page pos-workspace">
       <LoadingOverlay visible={loading} />
+      <PageHeader title={t('sales.title')} />
 
-      {/* LEFT: Search & Cart */}
-      <Grid.Col span={8} h="100%">
-        <Stack h="100%">
-          {/* Search Bar */}
-          <Card shadow="sm" p="sm" radius="md" withBorder>
-            <Combobox
-              store={combobox}
-              onOptionSubmit={(val) => {
-                const fish = fishList.find((f) => f.id.toString() === val);
-                if (fish) addToCart(fish);
-              }}
-            >
-              <Combobox.Target>
-                <Input
-                  ref={searchInputRef}
-                  size="lg"
-                  placeholder={t('sales.searchPlaceholder')}
-                  leftSection={<IconSearch size={20} />}
-                  rightSection={<Kbd>F1</Kbd>}
-                  value={searchQuery}
-                  onChange={(event) => {
-                    setSearchQuery(event.currentTarget.value);
-                    combobox.openDropdown();
-                  }}
-                  onClick={() => combobox.openDropdown()}
-                  onFocus={() => combobox.openDropdown()}
-                  onKeyDown={async (e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      // Find first in-stock fish for Enter key
-                      const firstInStock = filteredFish.find((f) => f.quantity > 0);
-                      if (firstInStock) {
-                        addToCart(firstInStock);
-                      } else if (filteredFish.length > 0) {
-                        showWarning(t('sales.noStock', { name: getDisplayName(filteredFish[0]) }));
-                      } else {
-                        showWarning(t('sales.noProductFound'));
-                      }
-                    }
-                  }}
-                />
-              </Combobox.Target>
-
-              {filteredFish.length > 0 && (
-                <Combobox.Dropdown>
-                  <Combobox.Options>
-                    {filteredFish.map((item) => {
-                      const outOfStock = item.quantity <= 0;
-                      return (
-                        <Combobox.Option
-                          value={item.id.toString()}
-                          key={item.id}
-                          disabled={outOfStock}
-                          style={outOfStock ? { opacity: 0.5 } : undefined}
-                        >
-                          <Group justify="space-between" w="100%">
-                            <Text fw={500} c={outOfStock ? 'dimmed' : undefined}>
-                              {item.name}
-                            </Text>
-                            <Group gap="xs">
-                              {outOfStock ? (
-                                <Badge color="red" variant="light">
-                                  {t('sales.outOfStock', 'No Stock')}
-                                </Badge>
-                              ) : (
-                                <>
-                                  <Badge color="blue" variant="light">
-                                    {parseFloat(item.quantity).toFixed(2)} KG
-                                  </Badge>
-                                  <Text fw={700}>
-                                    APP: {formatCurrency(item.purchase_price || 0)}
-                                  </Text>
-                                </>
-                              )}
-                            </Group>
-                          </Group>
-                        </Combobox.Option>
-                      );
-                    })}
-                  </Combobox.Options>
-                </Combobox.Dropdown>
-              )}
-            </Combobox>
-          </Card>
-
-          {/* Cart List */}
-          <Card
-            shadow="sm"
-            radius="md"
-            withBorder
-            flex={1}
-            style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column' }}
-          >
-            <Group justify="space-between" mb="md" px="xs">
-              <Group>
-                <IconShoppingCart size={20} />
-                <Title order={4}>
-                  {t('sales.currentCart')} {t('sales.itemsInCart', { count: cart.length })}
-                </Title>
-              </Group>
-              {cart.length > 0 && (
-                <Button
-                  variant="subtle"
-                  color="red"
-                  size="xs"
-                  leftSection={<IconTrash size={14} />}
-                  onClick={clearCart}
-                >
-                  {t('sales.clearCart')}
-                </Button>
-              )}
-            </Group>
-            <Divider mb="xs" />
-
-            <ScrollArea style={{ flex: 1 }}>
-              {cart.length === 0 ? (
-                <Stack align="center" justify="center" h={200} opacity={0.5}>
-                  <IconShoppingCart size={48} />
-                  <Text>{t('sales.scanToBegin')}</Text>
-                </Stack>
-              ) : (
-                <Table
-                  striped
-                  highlightOnHover
-                  verticalSpacing="xs"
-                  style={{ tableLayout: 'fixed', width: '100%' }}
-                >
-                  <Table.Thead>
-                    <Table.Tr>
-                      <Table.Th style={{ width: '30%' }}>{t('sales.product')}</Table.Th>
-                      <Table.Th style={{ textAlign: 'center', width: '22%' }}>
-                        {t('sales.priceLabel')}
-                      </Table.Th>
-                      <Table.Th style={{ textAlign: 'center', width: '14%' }}>
-                        {t('sales.quantityLabel')}
-                      </Table.Th>
-                      <Table.Th style={{ textAlign: 'center', width: '26%' }}>
-                        {t('common.total')}
-                      </Table.Th>
-                      <Table.Th style={{ width: '8%' }}></Table.Th>
-                    </Table.Tr>
-                  </Table.Thead>
-                  <Table.Tbody>
-                    {cart.map((item) => (
-                      <Table.Tr key={item.id}>
-                        <Table.Td>
-                          <Stack gap={2}>
-                            <Text fw={500}>{item.name}</Text>
-                            <Text size="xs" c="dimmed">
-                              {t('sales.stock')}:{' '}
-                              {parseFloat(fishMap.get(item.id)?.quantity ?? 0).toFixed(2)}{' '}
-                              {t('units.kg', 'KG')}
-                            </Text>
-                          </Stack>
-                        </Table.Td>
-                        <Table.Td align="center">
-                          <Stack gap={2} align="center">
-                            <NumberInput
-                              value={item.selling_price}
-                              onChange={(val) => setItemPrice(item.id, val)}
-                              size="xs"
-                              min={0}
-                              allowDecimal={false}
-                              hideControls
-                              w={85}
-                              className="input-center"
-                            />
-                            <Text size="xs" c="dimmed">
-                              {t('sales.avgPurchasePrice', 'APP')}:{' '}
-                              {formatCurrency(
-                                fishMap.get(item.id)?.purchase_price || item.purchase_price || 0
-                              )}
-                            </Text>
-                          </Stack>
-                        </Table.Td>
-                        <Table.Td align="center">
-                          <NumberInput
-                            value={item.quantity}
-                            onChange={(val) => setItemQuantity(item.id, val)}
-                            size="xs"
-                            min={0.1}
-                            step={0.1}
-                            decimalScale={2}
-                            max={10000}
-                            allowDecimal={true}
-                            hideControls
-                            w={65}
-                            className="input-center"
-                          />
-                        </Table.Td>
-                        <Table.Td align="center" fw={700}>
-                          {formatCurrency(item.total)}
-                        </Table.Td>
-                        <Table.Td align="center">
-                          <ActionIcon
-                            color="red"
-                            variant="subtle"
-                            onClick={() => removeFromCart(item.id)}
-                          >
-                            <IconX size={16} />
-                          </ActionIcon>
-                        </Table.Td>
-                      </Table.Tr>
-                    ))}
-                  </Table.Tbody>
-                </Table>
-              )}
-            </ScrollArea>
-          </Card>
-        </Stack>
-      </Grid.Col>
-
-      {/* RIGHT: Totals & Actions */}
-      <Grid.Col span={4} h="100%">
-        <Stack h="100%">
-          {/* Available Stock Table */}
-          <Card
-            shadow="sm"
-            radius="md"
-            withBorder
-            p="sm"
-            style={{
-              height: 'calc(100vh - 480px)',
-              display: 'flex',
-              flexDirection: 'column',
-              overflow: 'hidden'
-            }}
-          >
-            <Title order={6} mb="sm" c="dimmed" tt="uppercase">
-              {t('sales.quickStock', 'Quick Stock')}
-            </Title>
-            <ScrollArea style={{ flex: 1 }}>
-              <Table striped highlightOnHover size="xs" verticalSpacing="xs">
-                <Table.Thead>
-                  <Table.Tr>
-                    <Table.Th>{t('sales.product')}</Table.Th>
-                    <Table.Th style={{ textAlign: 'right' }}>{t('sales.stock')}</Table.Th>
-                  </Table.Tr>
-                </Table.Thead>
-                <Table.Tbody>
-                  {fishList.map((item) => (
-                    <Table.Tr key={item.id}>
-                      <Table.Td>
-                        <Text size="sm" fw={500}>
-                          {item.name}
-                        </Text>
-                      </Table.Td>
-                      <Table.Td align="right">
-                        <Badge color={item.quantity > 0 ? 'blue' : 'red'} variant="light">
-                          {parseFloat(item.quantity).toFixed(2)} {t('units.kg', 'KG')}
-                        </Badge>
-                      </Table.Td>
-                    </Table.Tr>
-                  ))}
-                  {fishList.length === 0 && (
-                    <Table.Tr>
-                      <Table.Td colSpan={2}>
-                        <Text c="dimmed" size="xs" ta="center" py="sm">
-                          {t('sales.noProductFound', 'No product found')}
-                        </Text>
-                      </Table.Td>
-                    </Table.Tr>
-                  )}
-                </Table.Tbody>
-              </Table>
-            </ScrollArea>
-          </Card>
-
-          <Card shadow="sm" radius="md" withBorder p="lg">
-            <Group justify="space-between" align="center">
-              <Text size="xl" fw={700}>
-                {t('sales.subtotal')}
-              </Text>
-              <Text size="xl" fw={900} c="blue" style={{ fontSize: '2rem' }}>
-                {formatCurrency(totals.subtotal)}
-              </Text>
-            </Group>
-
-            {/* Discount input */}
-            <Group justify="space-between" align="center" mt="xs">
-              <Text size="sm" fw={500} c="dimmed">
-                {t('sales.discount', 'Discount')}
-              </Text>
-              <NumberInput
-                value={discount}
-                onChange={setDiscount}
-                size="sm"
-                min={0}
-                max={totals.subtotal}
-                allowDecimal={false}
-                hideControls
-                w={120}
-                placeholder="0"
-                className="input-center"
-              />
-            </Group>
-
-            {totals.discount > 0 && (
-              <Group justify="space-between" align="center" mt="xs">
-                <Text size="lg" fw={700} c="green">
-                  {t('sales.afterDiscount', 'After Discount')}
-                </Text>
-                <Text size="lg" fw={900} c="green" style={{ fontSize: '1.5rem' }}>
-                  {formatCurrency(totals.grandTotal)}
-                </Text>
-              </Group>
-            )}
-
-            <Divider my="xl" />
-
-            <Button
-              size="xl"
-              fullWidth
-              color="green"
-              h={60}
-              disabled={cart.length === 0}
-              onClick={handleCheckoutClick}
-              rightSection={
-                <Kbd
-                  style={{
-                    color: 'white',
-                    background: 'rgba(255,255,255,0.2)',
-                    borderColor: 'transparent'
-                  }}
-                >
-                  F10
-                </Kbd>
-              }
-            >
-              {t('sales.checkout')}
-            </Button>
-          </Card>
-
-          {/* Keypad hints or Recent transactions could go here */}
-          <Card shadow="sm" radius="md" withBorder>
-            <Text size="xs" fw={700} c="dimmed" tt="uppercase" mb="xs">
-              {t('sales.keyboardShortcuts')}
+      <div className="sales-layout">
+        <Paper component="section" className="pos-panel sales-catalog" withBorder>
+          <header className="pos-panel-header">
+            <Title order={2}>{t('sales.catalog')}</Title>
+            <Text className="sales-key-hint" size="xs">
+              <Kbd size="xs">Enter</Kbd> {t('sales.addItemShortcut')}
             </Text>
-            <Group gap="xs">
-              <Badge variant="outline" color="gray">
-                <Kbd>F1</Kbd> {t('sales.searchShortcut')}
-              </Badge>
-              <Badge variant="outline" color="gray">
-                <Kbd>Enter</Kbd> {t('sales.addItemShortcut')}
-              </Badge>
-              <Badge variant="outline" color="gray">
-                <Kbd>F10</Kbd> {t('sales.checkoutShortcut')}
-              </Badge>
-              <Badge variant="outline" color="gray">
-                <Kbd>Esc</Kbd> {t('sales.cancelShortcut')}
-              </Badge>
-            </Group>
-          </Card>
-        </Stack>
-      </Grid.Col>
+          </header>
+          <div className="sales-search">
+            <TextInput
+              ref={searchInputRef}
+              size="md"
+              aria-label={t('sales.productSearch')}
+              placeholder={t('sales.productSearch')}
+              autoComplete="off"
+              leftSection={<IconSearch size={18} />}
+              rightSection={<Kbd size="xs">F1</Kbd>}
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.currentTarget.value)}
+              onKeyDown={handleSearchKey}
+            />
+          </div>
+          <div className="sales-catalog-labels" aria-hidden="true">
+            <span>{t('sales.product')}</span>
+            <span>{t('sales.stock')}</span>
+          </div>
+          <div className="sales-catalog-scroll" ref={catalogRef}>
+            {products.length === 0 ? (
+              <Text className="pos-empty">{t('sales.noProductFound')}</Text>
+            ) : (
+              <ul className="sales-product-list">
+                {products.map((item) => (
+                  <li key={item.id}>
+                    <UnstyledButton
+                      type="button"
+                      className="sales-product"
+                      disabled={item.quantity <= 0}
+                      onClick={() => addToCart(item)}
+                      onKeyDown={handleCatalogKey}
+                    >
+                      <span className="sales-product-details">
+                        <bdi className="sales-product-name" title={item.name}>
+                          {item.name}
+                        </bdi>
+                        <Text component="span" className="sales-product-meta">
+                          {t('sales.avgPurchasePrice')}{' '}
+                          <bdi dir="ltr" className="pos-number">
+                            {formatCurrency(item.purchase_price || 0)}
+                          </bdi>
+                        </Text>
+                      </span>
+                      <span className="sales-product-stock">
+                        {item.quantity > 0 ? (
+                          <>
+                            <span className="pos-number">
+                              <bdi dir="ltr">{Number(item.quantity).toFixed(2)}</bdi>{' '}
+                              {t('units.kg')}
+                            </span>
+                            <IconPlus size={17} stroke={2} aria-hidden="true" />
+                          </>
+                        ) : (
+                          <Badge color="red" variant="light">
+                            {t('sales.outOfStock')}
+                          </Badge>
+                        )}
+                      </span>
+                    </UnstyledButton>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </Paper>
 
-      {/* Checkout Confirmation Modal */}
+        <Paper
+          component="section"
+          className="pos-panel sales-cart"
+          withBorder
+          onFocus={keepCartInputVisible}
+        >
+          <header className="pos-panel-header">
+            <Title order={2}>
+              <IconShoppingCart size={20} stroke={1.7} aria-hidden="true" />
+              {t('sales.currentCart')} {t('sales.itemsInCart', { count: cart.length })}
+            </Title>
+            {cart.length > 0 && (
+              <Button
+                variant="subtle"
+                color="red"
+                size="compact-sm"
+                leftSection={<IconTrash size={15} />}
+                onClick={clearCart}
+              >
+                {t('sales.clearCart')}
+              </Button>
+            )}
+          </header>
+
+          {cart.length === 0 ? (
+            <div className="sales-cart-empty">
+              <IconShoppingCart size={32} stroke={1.5} aria-hidden="true" />
+              <Text fw={600}>{t('sales.emptyCart')}</Text>
+              <Text size="sm">{t('sales.addItemsToCart')}</Text>
+            </div>
+          ) : (
+            <DataTable
+              ref={cartTableRef}
+              label={t('sales.currentCart')}
+              className="sales-cart-table"
+            >
+              <colgroup>
+                <col />
+                <col className="sales-input-column" />
+                <col className="sales-input-column" />
+                <col className="sales-amount-column" />
+                <col className="sales-remove-column" />
+              </colgroup>
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th scope="col">{t('sales.product')}</Table.Th>
+                  <Table.Th scope="col" className="pos-cell-center">
+                    {priceLabel}
+                  </Table.Th>
+                  <Table.Th scope="col" className="pos-cell-center">
+                    {quantityLabel}
+                  </Table.Th>
+                  <Table.Th scope="col" className="pos-cell-number">
+                    {t('common.total')}
+                  </Table.Th>
+                  <Table.Th
+                    scope="col"
+                    className="pos-cell-center"
+                    aria-label={t('common.actions')}
+                  />
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {cart.map((item) => (
+                  <Table.Tr key={item.id}>
+                    <Table.Th scope="row">
+                      <bdi className="sales-product-name" title={item.name}>
+                        {item.name}
+                      </bdi>
+                      <Text component="div" className="sales-product-meta">
+                        {t('sales.stock')}{' '}
+                        <bdi dir="ltr" className="pos-number">
+                          {Number(fishMap.get(item.id)?.quantity ?? 0).toFixed(2)}
+                        </bdi>{' '}
+                        {t('units.kg')}
+                      </Text>
+                    </Table.Th>
+                    <Table.Td className="pos-cell-center sales-edit-cell">
+                      <NumberInput
+                        value={item.selling_price}
+                        onChange={(value) => setItemPrice(item.id, value)}
+                        aria-label={priceLabel + ' · ' + item.name}
+                        size="sm"
+                        min={0}
+                        allowDecimal={false}
+                        hideControls
+                        className="input-center sales-cart-input"
+                      />
+                      <Text className="sales-product-meta">
+                        {t('sales.avgPurchasePrice')}{' '}
+                        <bdi dir="ltr" className="pos-number">
+                          {formatCurrency(
+                            fishMap.get(item.id)?.purchase_price || item.purchase_price || 0
+                          )}
+                        </bdi>
+                      </Text>
+                    </Table.Td>
+                    <Table.Td className="pos-cell-center sales-edit-cell">
+                      <NumberInput
+                        value={item.quantity}
+                        onChange={(value) => setItemQuantity(item.id, value)}
+                        aria-label={quantityLabel + ' · ' + item.name}
+                        size="sm"
+                        min={0.1}
+                        step={0.1}
+                        decimalScale={2}
+                        max={10000}
+                        allowDecimal
+                        hideControls
+                        className="input-center sales-cart-input"
+                      />
+                    </Table.Td>
+                    <Table.Td className="pos-cell-number" fw={700}>
+                      <bdi dir="ltr" className="pos-number">
+                        {formatCurrency(item.total)}
+                      </bdi>
+                    </Table.Td>
+                    <Table.Td className="pos-cell-center">
+                      <ActionIcon
+                        color="red"
+                        variant="subtle"
+                        size={34}
+                        aria-label={t('sales.removeItem') + ' · ' + item.name}
+                        onClick={() => removeFromCart(item.id)}
+                      >
+                        <IconX size={17} stroke={1.8} />
+                      </ActionIcon>
+                    </Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </DataTable>
+          )}
+
+          <footer className="sales-summary">
+            <div className="sales-summary-details">
+              <div className="sales-summary-line">
+                <Text size="sm">{t('sales.subtotal')}</Text>
+                <Text size="sm" fw={600}>
+                  <bdi dir="ltr" className="pos-number">
+                    {formatCurrency(totals.subtotal)}
+                  </bdi>
+                </Text>
+              </div>
+              <div className="sales-summary-line">
+                <Text component="label" size="sm" htmlFor="sales-discount">
+                  {t('sales.discount')}
+                </Text>
+                <NumberInput
+                  id="sales-discount"
+                  value={discount}
+                  onChange={setDiscount}
+                  size="sm"
+                  min={0}
+                  max={totals.subtotal}
+                  allowDecimal={false}
+                  hideControls
+                  w={96}
+                  placeholder="0"
+                  className="input-center"
+                />
+              </div>
+            </div>
+            <div className="sales-payment-row">
+              <div className="sales-total">
+                <Text size="sm" fw={600}>
+                  {t('sales.totalDue')}
+                </Text>
+                <Text className="sales-total-value">
+                  <bdi dir="ltr" className="pos-number">
+                    {formatCurrency(totals.grandTotal)}
+                  </bdi>
+                </Text>
+              </div>
+              <Button
+                size="lg"
+                className="sales-checkout"
+                disabled={cart.length === 0}
+                onClick={handleCheckoutClick}
+                rightSection={<Kbd size="xs">F10</Kbd>}
+              >
+                {t('sales.checkout')}
+              </Button>
+            </div>
+          </footer>
+        </Paper>
+      </div>
+
       <Modal
         opened={checkoutModalOpen}
         onClose={() => setCheckoutModalOpen(false)}
         title={t('sales.confirmCheckout')}
+        size="md"
       >
-        <Stack>
-          <Text>{t('sales.confirmCheckoutItems', { count: cart.length })}</Text>
-          <Text size="xl" fw={700} ta="center">
-            {formatCurrency(totals.subtotal)}
-          </Text>
-          {totals.discount > 0 && (
-            <>
-              <Text size="sm" c="dimmed" ta="center">
-                {t('sales.discount')}: -{formatCurrency(totals.discount)}
+        <Stack gap="md">
+          <Text size="sm">{t('sales.confirmCheckoutItems', { count: cart.length })}</Text>
+          <div className="sales-confirm-totals">
+            <div className="sales-summary-line">
+              <Text size="sm">{t('sales.subtotal')}</Text>
+              <Text size="sm">
+                <bdi dir="ltr" className="pos-number">
+                  {formatCurrency(totals.subtotal)}
+                </bdi>
               </Text>
-              <Text size="lg" fw={700} ta="center" c="green">
-                {t('sales.afterDiscount')}: {formatCurrency(totals.grandTotal)}
+            </div>
+            {totals.discount > 0 && (
+              <div className="sales-summary-line">
+                <Text size="sm">{t('sales.discount')}</Text>
+                <Text size="sm">
+                  <bdi dir="ltr" className="pos-number">
+                    {formatCurrency(-totals.discount)}
+                  </bdi>
+                </Text>
+              </div>
+            )}
+            <div className="sales-summary-line sales-confirm-due">
+              <Text fw={600}>{t('sales.totalDue')}</Text>
+              <Text className="sales-total-value">
+                <bdi dir="ltr" className="pos-number">
+                  {formatCurrency(totals.grandTotal)}
+                </bdi>
               </Text>
-            </>
-          )}
+            </div>
+          </div>
 
-          <Divider my="xs" />
-
-          <Group grow mt="xs">
+          <div className="sales-payment-options">
             <Button
-              size="lg"
-              color="green"
               variant="filled"
-              leftSection={<IconCash size={20} />}
+              leftSection={<IconCash size={19} />}
               onClick={() => confirmCheckout(false)}
               loading={submitting}
-              h={56}
             >
               {t('sales.cashAndPrint')}
             </Button>
             <Button
-              size="lg"
-              color="blue"
-              variant="filled"
-              leftSection={<IconDeviceMobile size={20} />}
+              variant="outline"
+              leftSection={<IconDeviceMobile size={19} />}
               onClick={() => confirmCheckout(true)}
               loading={submitting}
-              h={56}
             >
               {t('sales.onlineAndPrint')}
             </Button>
+          </div>
+          <Group justify="flex-end" className="pos-dialog-actions">
+            <Button variant="default" onClick={() => setCheckoutModalOpen(false)}>
+              {t('common.cancel')}
+            </Button>
           </Group>
-
-          <Button variant="subtle" color="gray" onClick={() => setCheckoutModalOpen(false)} mt="xs">
-            {t('common.cancel')}
-          </Button>
         </Stack>
       </Modal>
 
-      {/* Clear Cart Confirmation Modal */}
       <Modal
         opened={clearCartModalOpen}
         onClose={() => setClearCartModalOpen(false)}
@@ -813,7 +791,7 @@ export default function Sales() {
       >
         <Stack>
           <Text>{t('sales.confirmRemoveAll')}</Text>
-          <Group justify="flex-end" mt="md">
+          <Group justify="flex-end" className="pos-dialog-actions">
             <Button variant="default" onClick={() => setClearCartModalOpen(false)}>
               {t('common.cancel')}
             </Button>
@@ -823,6 +801,6 @@ export default function Sales() {
           </Group>
         </Stack>
       </Modal>
-    </Grid>
+    </div>
   );
 }

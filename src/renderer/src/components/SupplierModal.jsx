@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Modal, Stack, TextInput, Button, Group } from '@mantine/core';
+import { Modal, Stack, TextInput, Button, Group, SimpleGrid } from '@mantine/core';
 import { useForm } from '@mantine/form';
 import { useTranslation } from 'react-i18next';
 import { useElectron } from '../hooks/useElectron';
@@ -81,19 +81,23 @@ export default function SupplierModal({ opened, onClose, onSuccess, initialData 
     >
       <form onSubmit={form.onSubmit(handleSubmit)}>
         <Stack gap="md">
-          <TextInput
-            label={t('supplier.supplierName', 'Supplier Name')}
-            placeholder={t('supplier.enterSupplierName', 'Enter supplier name')}
-            required
-            maxLength={100}
-            {...form.getInputProps('name')}
-          />
-          <TextInput
-            label={t('supplier.mobileNumber', 'Mobile Number')}
-            placeholder={t('supplier.enterMobileNumber', 'Enter mobile number')}
-            maxLength={15}
-            {...form.getInputProps('mobile')}
-          />
+          <SimpleGrid cols={2} spacing="sm">
+            <TextInput
+              label={t('supplier.supplierName', 'Supplier Name')}
+              placeholder={t('supplier.enterSupplierName', 'Enter supplier name')}
+              required
+              maxLength={100}
+              {...form.getInputProps('name')}
+            />
+            <TextInput
+              label={t('supplier.mobileNumber', 'Mobile Number')}
+              placeholder={t('supplier.enterMobileNumber', 'Enter mobile number')}
+              type="tel"
+              dir="ltr"
+              maxLength={15}
+              {...form.getInputProps('mobile')}
+            />
+          </SimpleGrid>
           <TextInput
             label={t('supplier.shopName', 'Shop Name')}
             placeholder={t('supplier.enterShopName', 'Enter shop name')}
@@ -106,7 +110,7 @@ export default function SupplierModal({ opened, onClose, onSuccess, initialData 
             maxLength={255}
             {...form.getInputProps('address')}
           />
-          <Group justify="flex-end" mt="md">
+          <Group justify="flex-end" className="pos-dialog-actions">
             <Button variant="default" onClick={handleClose} disabled={submitting}>
               {t('common.cancel', 'Cancel')}
             </Button>

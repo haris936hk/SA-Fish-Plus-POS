@@ -25,10 +25,13 @@
     },
     "app": {
         "title": "SAFISH PLUS POS",
+        "brand": "SAFISH PLUS",
+        "brandType": "POS",
         "subtitle": "",
         "version": "SAFISH PLUS POS v1.0"
     },
     "navigation": {
+        "label": "Main navigation",
         "dashboard": "Dashboard",
         "dashboardDesc": "Overview & stats",
         "inventory": "Inventory",
@@ -50,7 +53,7 @@
         "fishTypes": "Fish Types",
         "inventoryValue": "Inventory Value",
         "todayRevenue": "Today's Revenue",
-        "todaySales": "Today's Sales",
+        "todaySales": "Today's Transactions",
         "lowStockAlerts": "Low Stock Alerts",
         "recentActivity": "Recent Activity",
         "noLowStock": "All stock levels are healthy",
@@ -101,10 +104,11 @@
         "selectSupplier": "Select Supplier",
         "chooseSupplier": "Choose a supplier",
         "enterPricePerKg": "Enter price per KG",
+        "purchasePricePerKg": "Purchase price per kg",
         "stockStatus": {
             "outOfStock": "Out of Stock",
             "critical": "Critical",
-            "low": "Low",
+            "low": "Low Stock",
             "adequate": "Adequate",
             "good": "Good"
         },
@@ -153,11 +157,16 @@
         "updateSuccess": "Supplier updated successfully",
         "deleteSuccess": "Supplier deleted successfully",
         "totalRestocks": "Total Restocks",
+        "restocksColumn": "Restocks",
         "totalSpent": "Total Spent",
         "lastRestock": "Last Restock"
     },
     "sales": {
         "title": "Sales",
+        "catalog": "Products",
+        "totalDue": "Total due",
+        "productSearch": "Search by name or product ID",
+        "priceRequired": "Enter a selling price for {{names}}.",
         "cart": "Cart",
         "currentCart": "Current Cart",
         "emptyCart": "Cart is empty",
@@ -169,7 +178,7 @@
         "grandTotal": "Grand Total",
         "orderSummary": "Order Summary",
         "clearCart": "Clear Cart",
-        "checkout": "CHECKOUT",
+        "checkout": "Checkout",
         "confirmClearCart": "Are you sure you want to clear the cart?",
         "clearCartTitle": "Clear Cart",
         "confirmRemoveAll": "Are you sure you want to remove all items from the cart?",

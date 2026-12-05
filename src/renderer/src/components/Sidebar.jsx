@@ -2,7 +2,7 @@
 // Implements FR-5.1 to FR-5.4
 // Includes bilingual support (English/Urdu)
 
-import { NavLink, Stack, Title, Box, Divider, Text, Group, ThemeIcon } from '@mantine/core';
+import { NavLink, Stack, Text, ThemeIcon } from '@mantine/core';
 import {
   IconLayoutDashboard,
   IconPackage,
@@ -19,31 +19,26 @@ const navItems = [
   {
     id: 'dashboard',
     labelKey: 'navigation.dashboard',
-    descKey: 'navigation.dashboardDesc',
     icon: IconLayoutDashboard
-  },
-  {
-    id: 'inventory',
-    labelKey: 'navigation.inventory',
-    descKey: 'navigation.inventoryDesc',
-    icon: IconPackage
   },
   {
     id: 'sales',
     labelKey: 'navigation.sales',
-    descKey: 'navigation.salesDesc',
     icon: IconShoppingCart
+  },
+  {
+    id: 'inventory',
+    labelKey: 'navigation.inventory',
+    icon: IconPackage
   },
   {
     id: 'suppliers',
     labelKey: 'navigation.suppliers',
-    descKey: 'navigation.suppliersDesc',
     icon: IconTruck
   },
   {
     id: 'reports',
     labelKey: 'navigation.reports',
-    descKey: 'navigation.reportsDesc',
     icon: IconChartBar
   }
 ];
@@ -52,61 +47,40 @@ export default function Sidebar({ activeView, setActiveView }) {
   const { t } = useTranslation();
 
   return (
-    <Stack p="md" gap="xs" h="100%">
-      {/* App Logo/Title */}
-      <Box mb="md">
-        <Group gap="sm" mb="xs">
-          <ThemeIcon
-            size="lg"
-            radius="md"
-            variant="gradient"
-            gradient={{ from: 'cyan', to: 'blue' }}
-          >
-            <IconFish size={20} />
-          </ThemeIcon>
-          <Box>
-            <Title order={4} style={{ lineHeight: 1.2 }}>
-              {t('app.title')}
-            </Title>
-            {t('app.subtitle') ? (
-              <Text size="xs" c="dimmed">
-                {t('app.subtitle')}
-              </Text>
-            ) : null}
-          </Box>
-        </Group>
-      </Box>
+    <div className="pos-sidebar">
+      <div className="pos-brand">
+        <ThemeIcon size={40} aria-hidden="true">
+          <IconFish size={23} stroke={1.8} />
+        </ThemeIcon>
+        <div>
+          <Text component="span" className="pos-brand-name">
+            {t('app.brand')}
+          </Text>
+          <Text component="span" className="pos-brand-type">
+            {t('app.brandType')}
+          </Text>
+        </div>
+      </div>
 
-      <Divider mb="sm" />
-
-      {/* FR-5.1, FR-5.2: Navigation menu */}
-      <Stack gap={4}>
-        {navItems.map(({ id, labelKey, descKey, icon: Icon }) => (
+      <Stack component="nav" aria-label={t('navigation.label')} gap={4} className="pos-nav">
+        {navItems.map(({ id, labelKey, icon: Icon }) => (
           <NavLink
             key={id}
+            component="button"
+            type="button"
             label={t(labelKey)}
-            description={t(descKey)}
-            leftSection={<Icon size={20} stroke={1.5} />}
-            active={activeView === id} // FR-5.3: Highlight active
-            onClick={() => setActiveView(id)} // FR-5.4: Navigation triggers refresh in parent
-            variant="light"
-            style={{ borderRadius: 'var(--mantine-radius-md)' }}
+            leftSection={<Icon size={20} stroke={1.7} aria-hidden="true" />}
+            active={activeView === id}
+            aria-current={activeView === id ? 'page' : undefined}
+            onClick={() => setActiveView(id)}
+            className="pos-nav-link"
           />
         ))}
       </Stack>
 
-      {/* Language Switcher */}
-      <Box mt="auto" pt="md">
-        <Divider mb="sm" />
+      <div className="pos-sidebar-footer">
         <LanguageSwitcher />
-      </Box>
-
-      {/* Footer */}
-      <Box pt="sm">
-        <Text size="xs" c="dimmed" ta="center">
-          {t('app.version')}
-        </Text>
-      </Box>
-    </Stack>
+      </div>
+    </div>
   );
 }

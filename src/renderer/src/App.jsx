@@ -2,7 +2,7 @@
 // Implements FR-5.1 to FR-5.4: Navigation and page refresh
 
 import { AppShell, Box, LoadingOverlay } from '@mantine/core';
-import { useState, useCallback, Suspense, lazy } from 'react';
+import { useState, useCallback, useRef, Suspense, lazy } from 'react';
 import Sidebar from './components/Sidebar';
 import Dashboard from './components/Dashboard';
 
@@ -14,9 +14,11 @@ const Suppliers = lazy(() => import('./components/Suppliers'));
 
 function App() {
   const [activeView, setActiveView] = useState('dashboard');
+  const mainRef = useRef(null);
 
   // FR-5.4: Navigate without full remount — components fetch their own data
   const handleViewChange = useCallback((view) => {
+    mainRef.current?.scrollTo(0, 0);
     setActiveView(view);
   }, []);
 
@@ -38,21 +40,12 @@ function App() {
   };
 
   return (
-    <AppShell
-      navbar={{ width: 260, breakpoint: 'sm' }}
-      padding="md"
-      styles={{
-        main: {
-          backgroundColor: 'var(--mantine-color-gray-0)',
-          minHeight: '100vh'
-        }
-      }}
-    >
-      <AppShell.Navbar>
+    <AppShell navbar={{ width: { base: 196, md: 216, xl: 224 }, breakpoint: 0 }} padding={0}>
+      <AppShell.Navbar className="pos-navbar">
         <Sidebar activeView={activeView} setActiveView={handleViewChange} />
       </AppShell.Navbar>
-      <AppShell.Main>
-        <Box p="md">
+      <AppShell.Main className="pos-main" ref={mainRef}>
+        <Box className="pos-content">
           <Suspense fallback={<LoadingOverlay visible zIndex={1000} overlayProps={{ blur: 2 }} />}>
             {renderView()}
           </Suspense>

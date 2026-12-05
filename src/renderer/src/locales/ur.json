@@ -25,10 +25,13 @@
     },
     "app": {
         "title": "سیفش پلس پی او ایس",
+        "brand": "سیفش پلس",
+        "brandType": "پی او ایس",
         "subtitle": "",
         "version": "سیفش پلس پی او ایس v1.0"
     },
     "navigation": {
+        "label": "مرکزی مینو",
         "dashboard": "ڈیش بورڈ",
         "dashboardDesc": "جائزہ اور اعدادوشمار",
         "inventory": "انوینٹری",
@@ -50,7 +53,7 @@
         "fishTypes": "مچھلی کی اقسام",
         "inventoryValue": "انوینٹری کی قیمت",
         "todayRevenue": "آج کی آمدنی",
-        "todaySales": "آج کی فروخت",
+        "todaySales": "آج کے لین دین",
         "lowStockAlerts": "کم اسٹاک کی وارننگ",
         "recentActivity": "حالیہ سرگرمی",
         "noLowStock": "تمام اسٹاک کی سطح اچھی ہے",
@@ -101,10 +104,11 @@
         "selectSupplier": "سپلائر منتخب کریں",
         "chooseSupplier": "ایک سپلائر منتخب کریں",
         "enterPricePerKg": "فی کلو قیمت درج کریں",
+        "purchasePricePerKg": "فی کلو خرید قیمت",
         "stockStatus": {
             "outOfStock": "اسٹاک ختم",
             "critical": "نازک",
-            "low": "کم",
+            "low": "کم اسٹاک",
             "adequate": "مناسب",
             "good": "اچھا"
         },
@@ -153,11 +157,16 @@
         "updateSuccess": "سپلائر کامیابی سے اپ ڈیٹ ہو گیا",
         "deleteSuccess": "سپلائر کامیابی سے حذف ہو گیا",
         "totalRestocks": "کل ریسٹاکس",
+        "restocksColumn": "ریسٹاکس",
         "totalSpent": "کل خرچ",
         "lastRestock": "آخری ریسٹاک"
     },
     "sales": {
         "title": "فروخت",
+        "catalog": "مصنوعات",
+        "totalDue": "قابلِ ادائیگی رقم",
+        "productSearch": "نام یا پروڈکٹ آئی ڈی سے تلاش کریں",
+        "priceRequired": "{{names}} کی فروخت کی قیمت درج کریں۔",
         "cart": "کارٹ",
         "currentCart": "موجودہ کارٹ",
         "emptyCart": "کارٹ خالی ہے",

@@ -15,6 +15,7 @@ import '@mantine/core/styles.css';
 import '@mantine/notifications/styles.css';
 import '@mantine/dates/styles.css';
 import './styles/index.css';
+import './styles/pos.css';
 
 // Get initial direction from i18n
 const initialDirection = i18n.dir(i18n.language);
@@ -22,7 +23,22 @@ const initialDirection = i18n.dir(i18n.language);
 // Custom theme for professional appearance
 // Font family is set dynamically based on language direction
 const theme = createTheme({
-  primaryColor: 'cyan',
+  primaryColor: 'teal',
+  primaryShade: 8,
+  colors: {
+    teal: [
+      '#e8f6f2',
+      '#d2ebe4',
+      '#addbd0',
+      '#85cbbd',
+      '#60b9aa',
+      '#3da596',
+      '#238f82',
+      '#117f73',
+      '#08766b',
+      '#075f58'
+    ]
+  },
   fontFamily:
     'Inter, "Noto Sans Arabic", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
   headings: {
@@ -50,6 +66,11 @@ const theme = createTheme({
       defaultProps: {
         radius: 'md',
         centered: true
+      },
+      classNames: {
+        header: 'pos-dialog-header',
+        title: 'pos-dialog-title',
+        body: 'pos-dialog-body'
       }
     }
   }

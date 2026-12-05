@@ -11,6 +11,7 @@
 export function getStockStatus(quantity) {
   if (quantity === 0) {
     return {
+      key: 'outOfStock',
       label: 'Out of Stock',
       color: 'red',
       variant: 'filled'
@@ -18,6 +19,7 @@ export function getStockStatus(quantity) {
   }
   if (quantity < 10) {
     return {
+      key: 'low',
       label: 'Low Stock',
       color: 'orange',
       variant: 'filled'
@@ -25,14 +27,16 @@ export function getStockStatus(quantity) {
   }
   if (quantity < 50) {
     return {
+      key: 'adequate',
       label: 'Adequate',
-      color: 'yellow',
+      color: 'gray',
       variant: 'light'
     };
   }
   return {
+    key: 'good',
     label: 'Good',
-    color: 'green',
+    color: 'teal',
     variant: 'light'
   };
 }

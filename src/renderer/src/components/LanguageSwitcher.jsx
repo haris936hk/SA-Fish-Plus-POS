@@ -16,27 +16,21 @@ export default function LanguageSwitcher() {
     <Box>
       <Group gap="xs" mb={4}>
         <IconLanguage size={16} stroke={1.5} />
-        <Text size="xs" fw={500} c="dimmed">
+        <Text size="xs" fw={500}>
           {t('language.switchLanguage')}
         </Text>
       </Group>
       <SegmentedControl
         fullWidth
         size="xs"
+        className="pos-language"
+        aria-label={t('language.switchLanguage')}
         value={i18n.language}
         onChange={handleLanguageChange}
         data={[
           { label: 'English', value: 'en' },
           { label: 'اردو', value: 'ur' }
         ]}
-        styles={{
-          root: {
-            backgroundColor: 'var(--mantine-color-gray-1)'
-          },
-          label: {
-            fontWeight: 500
-          }
-        }}
       />
     </Box>
   );

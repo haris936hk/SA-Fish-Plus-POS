@@ -2,35 +2,16 @@
 // Displays and manages suppliers
 
 import { useState, useEffect, useCallback } from 'react';
-import {
-  Title,
-  Text,
-  Paper,
-  Group,
-  Stack,
-  Table,
-  Button,
-  LoadingOverlay,
-  Box,
-  Card,
-  ActionIcon,
-  Tooltip,
-  Badge
-} from '@mantine/core';
+import { Text, Paper, Table, Button, LoadingOverlay, ActionIcon, Tooltip } from '@mantine/core';
 import { modals } from '@mantine/modals';
-import {
-  IconPlus,
-  IconTruck,
-  IconBuildingStore,
-  IconEdit,
-  IconTrash,
-  IconCalendarEvent
-} from '@tabler/icons-react';
+import { IconPlus, IconBuildingStore, IconEdit, IconTrash } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import { useElectron } from '../hooks/useElectron';
 import { useNotification } from '../hooks/useNotification';
 import { formatCurrency, formatDateTime } from '../utils/stockStatus';
 import SupplierModal from './SupplierModal';
+import PageHeader from './PageHeader';
+import DataTable from './DataTable';
 
 export default function Suppliers() {
   const { t } = useTranslation();
@@ -95,146 +76,121 @@ export default function Suppliers() {
   };
 
   return (
-    <Box pos="relative" style={{ minHeight: '100%' }}>
+    <div className="pos-page pos-workspace">
       <LoadingOverlay visible={loading} zIndex={1000} overlayProps={{ radius: 'sm', blur: 2 }} />
+      <PageHeader title={t('suppliers.title', 'Suppliers')}>
+        <Button leftSection={<IconPlus size={16} />} onClick={handleAdd}>
+          {t('supplier.addSupplier')}
+        </Button>
+      </PageHeader>
 
-      <Stack gap="lg">
-        <Group justify="space-between" align="center">
-          <Group gap="sm">
-            <IconTruck size={28} color="var(--mantine-color-blue-6)" />
-            <Title order={2}>{t('suppliers.title', 'Suppliers')}</Title>
-          </Group>
-          <Button leftSection={<IconPlus size={16} />} onClick={handleAdd}>
-            {t('supplier.addSupplier', 'Add Supplier')}
-          </Button>
-        </Group>
-
-        <Card shadow="xs" padding="xs" radius="md" withBorder>
-          <Group gap="xs">
-            <IconBuildingStore size={18} />
-            <Text size="sm" fw={500}>
-              {t('supplier.totalSuppliers', 'Total Suppliers')}: {suppliers.length}
+      <Paper className="pos-panel pos-data-panel" withBorder>
+        <div className="pos-toolbar">
+          <div className="pos-toolbar-summary">
+            <IconBuildingStore size={17} aria-hidden="true" />
+            <Text size="sm">
+              {t('supplier.totalSuppliers')}{' '}
+              <bdi dir="ltr" className="pos-number">
+                {suppliers.length}
+              </bdi>
             </Text>
-          </Group>
-        </Card>
-
-        <Paper shadow="sm" radius="md" withBorder>
-          <Table striped highlightOnHover>
-            <Table.Thead>
+          </div>
+        </div>
+        <DataTable label={t('suppliers.title', 'Suppliers')} className="suppliers-table">
+          <colgroup>
+            <col />
+            <col />
+            <col />
+            <col />
+            <col />
+            <col />
+            <col />
+            <col />
+          </colgroup>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th scope="col">{t('supplier.supplierName')}</Table.Th>
+              <Table.Th scope="col">{t('supplier.mobileNumber')}</Table.Th>
+              <Table.Th scope="col">{t('supplier.shopName')}</Table.Th>
+              <Table.Th scope="col">{t('supplier.address')}</Table.Th>
+              <Table.Th scope="col" className="pos-cell-number">
+                {t('supplier.restocksColumn')}
+              </Table.Th>
+              <Table.Th scope="col" className="pos-cell-number">
+                {t('supplier.totalSpent')}
+              </Table.Th>
+              <Table.Th scope="col">{t('supplier.lastRestock')}</Table.Th>
+              <Table.Th scope="col">{t('common.actions')}</Table.Th>
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {suppliers.length === 0 ? (
               <Table.Tr>
-                <Table.Th>{t('supplier.supplierName', 'Supplier Name')}</Table.Th>
-                <Table.Th>{t('supplier.mobileNumber', 'Mobile Number')}</Table.Th>
-                <Table.Th>{t('supplier.shopName', 'Shop Name')}</Table.Th>
-                <Table.Th>{t('supplier.address', 'Address')}</Table.Th>
-                <Table.Th style={{ textAlign: 'center' }}>
-                  {t('supplier.totalRestocks', 'Total Restocks')}
-                </Table.Th>
-                <Table.Th style={{ textAlign: 'right' }}>
-                  {t('supplier.totalSpent', 'Total Spent')}
-                </Table.Th>
-                <Table.Th>{t('supplier.lastRestock', 'Last Restock')}</Table.Th>
-                <Table.Th style={{ width: 100 }}>{t('common.actions', 'Actions')}</Table.Th>
+                <Table.Td colSpan={8}>
+                  <Text className="pos-empty">{t('common.noData')}</Text>
+                </Table.Td>
               </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {suppliers.length === 0 ? (
-                <Table.Tr>
-                  <Table.Td colSpan={8}>
-                    <Text c="dimmed" ta="center" py="xl">
-                      {t('common.noData', 'No data available')}
-                    </Text>
+            ) : (
+              suppliers.map((supplier) => (
+                <Table.Tr key={supplier.id}>
+                  <Table.Th scope="row" className="pos-row-name">
+                    <bdi>{supplier.name}</bdi>
+                  </Table.Th>
+                  <Table.Td>
+                    <bdi dir="ltr" className="pos-number">
+                      {supplier.mobile || '—'}
+                    </bdi>
+                  </Table.Td>
+                  <Table.Td className="pos-row-name">
+                    <bdi>{supplier.shop_name || '—'}</bdi>
+                  </Table.Td>
+                  <Table.Td className="pos-row-name">
+                    <bdi>{supplier.address || '—'}</bdi>
+                  </Table.Td>
+                  <Table.Td className="pos-cell-number">
+                    <bdi dir="ltr">{supplier.total_restocks || 0}</bdi>
+                  </Table.Td>
+                  <Table.Td className="pos-cell-number" fw={600}>
+                    <bdi dir="ltr">{formatCurrency(supplier.total_spent || 0)}</bdi>
+                  </Table.Td>
+                  <Table.Td>
+                    <bdi dir="ltr">
+                      {supplier.last_restock_date
+                        ? formatDateTime(supplier.last_restock_date)
+                        : '—'}
+                    </bdi>
+                  </Table.Td>
+                  <Table.Td>
+                    <div className="pos-row-actions">
+                      <Tooltip label={t('common.edit')}>
+                        <ActionIcon
+                          size={32}
+                          variant="subtle"
+                          aria-label={t('common.edit')}
+                          onClick={() => handleEdit(supplier)}
+                        >
+                          <IconEdit size={17} />
+                        </ActionIcon>
+                      </Tooltip>
+                      <Tooltip label={t('common.delete')}>
+                        <ActionIcon
+                          size={32}
+                          variant="subtle"
+                          color="red"
+                          aria-label={t('common.delete')}
+                          onClick={() => handleDelete(supplier)}
+                        >
+                          <IconTrash size={17} />
+                        </ActionIcon>
+                      </Tooltip>
+                    </div>
                   </Table.Td>
                 </Table.Tr>
-              ) : (
-                suppliers.map((supplier) => (
-                  <Table.Tr key={supplier.id}>
-                    <Table.Td fw={500}>{supplier.name}</Table.Td>
-                    <Table.Td>
-                      {supplier.mobile || (
-                        <Text c="dimmed" size="sm">
-                          -
-                        </Text>
-                      )}
-                    </Table.Td>
-                    <Table.Td>
-                      {supplier.shop_name ? (
-                        <Badge color="blue" variant="light">
-                          {supplier.shop_name}
-                        </Badge>
-                      ) : (
-                        <Text c="dimmed" size="sm">
-                          -
-                        </Text>
-                      )}
-                    </Table.Td>
-                    <Table.Td>
-                      {supplier.address || (
-                        <Text c="dimmed" size="sm">
-                          -
-                        </Text>
-                      )}
-                    </Table.Td>
-
-                    <Table.Td align="center">
-                      {supplier.total_restocks > 0 ? (
-                        <Badge color="teal" variant="dot">
-                          {supplier.total_restocks}
-                        </Badge>
-                      ) : (
-                        <Text c="dimmed" size="sm">
-                          0
-                        </Text>
-                      )}
-                    </Table.Td>
-
-                    <Table.Td align="right">
-                      <Text fw={600} c={supplier.total_spent > 0 ? 'blue' : 'dimmed'}>
-                        {formatCurrency(supplier.total_spent || 0)}
-                      </Text>
-                    </Table.Td>
-
-                    <Table.Td>
-                      {supplier.last_restock_date ? (
-                        <Group gap={4} wrap="nowrap">
-                          <IconCalendarEvent size={14} color="gray" />
-                          <Text size="sm">{formatDateTime(supplier.last_restock_date)}</Text>
-                        </Group>
-                      ) : (
-                        <Text c="dimmed" size="sm">
-                          -
-                        </Text>
-                      )}
-                    </Table.Td>
-
-                    <Table.Td>
-                      <Group gap={4}>
-                        <Tooltip label={t('common.edit', 'Edit')}>
-                          <ActionIcon
-                            variant="subtle"
-                            color="blue"
-                            onClick={() => handleEdit(supplier)}
-                          >
-                            <IconEdit size={16} />
-                          </ActionIcon>
-                        </Tooltip>
-                        <Tooltip label={t('common.delete', 'Delete')}>
-                          <ActionIcon
-                            variant="subtle"
-                            color="red"
-                            onClick={() => handleDelete(supplier)}
-                          >
-                            <IconTrash size={16} />
-                          </ActionIcon>
-                        </Tooltip>
-                      </Group>
-                    </Table.Td>
-                  </Table.Tr>
-                ))
-              )}
-            </Table.Tbody>
-          </Table>
-        </Paper>
-      </Stack>
+              ))
+            )}
+          </Table.Tbody>
+        </DataTable>
+      </Paper>
 
       <SupplierModal
         opened={supplierModalOpened}
@@ -245,6 +201,6 @@ export default function Suppliers() {
         }}
         initialData={editingSupplier}
       />
-    </Box>
+    </div>
   );
 }

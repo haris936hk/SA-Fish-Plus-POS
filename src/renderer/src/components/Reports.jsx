@@ -2,11 +2,10 @@
 // Implements FR-4.1 to FR-4.14
 // Implements FR-4.1 to FR-4.14
 
-import { useState, useEffect, useCallback, memo } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import {
   Title,
   Text,
-  Paper,
   Group,
   Stack,
   Card,
@@ -16,7 +15,6 @@ import {
   Badge,
   LoadingOverlay,
   Box,
-  Divider,
   SimpleGrid,
   Select,
   ActionIcon
@@ -58,24 +56,9 @@ import { notifications } from '@mantine/notifications';
 import { formatCurrency, getStockStatus, formatDateTime } from '../utils/stockStatus';
 import { buildPrintOpts } from '../utils/receiptHelpers';
 
-// Stat card for reports
-const ReportStatCard = memo(function ReportStatCard({ title, value, icon: Icon, color }) {
-  return (
-    <Paper shadow="xs" p="md" radius="md" withBorder>
-      <Group gap="xs">
-        <Icon size={24} color={`var(--mantine-color-${color}-6)`} />
-        <Box>
-          <Text size="xs" c="dimmed" tt="uppercase">
-            {title}
-          </Text>
-          <Text size="lg" fw={700}>
-            {value}
-          </Text>
-        </Box>
-      </Group>
-    </Paper>
-  );
-});
+import PageHeader from './PageHeader';
+import DataTable from './DataTable';
+import MetricCard from './MetricCard';
 
 export default function Reports() {
   const { t, i18n } = useTranslation();
@@ -311,34 +294,32 @@ export default function Reports() {
 
   // Translate stock status
   const getTranslatedStatus = (status) => {
-    const statusKey = `inventory.stockStatus.${status.label.toLowerCase().replace(' ', '')}`;
     return {
       ...status,
-      label: t(statusKey, status.label)
+      label: t(`inventory.stockStatus.${status.key}`, status.label)
     };
   };
 
   return (
-    <Box pos="relative" style={{ minHeight: '100%' }}>
+    <Box className="pos-page pos-workspace reports-page">
       <LoadingOverlay visible={loading} zIndex={1000} overlayProps={{ radius: 'sm', blur: 2 }} />
 
-      <Stack gap="lg">
-        <Group justify="space-between" align="center">
-          <Title order={2}>{t('reports.title')}</Title>
+      <Stack gap={16} className="reports-layout">
+        <PageHeader title={t('reports.title')}>
           <Button
             leftSection={<IconFileExport size={16} />}
             onClick={handleExport}
             loading={exporting}
-            variant="light"
+            variant="default"
             disabled={
               !['daily', 'inventory', 'supplier', 'lifetime', 'performance'].includes(activeTab)
             }
           >
             {t('reports.exportCSV')}
           </Button>
-        </Group>
+        </PageHeader>
 
-        <Tabs value={activeTab} onChange={setActiveTab}>
+        <Tabs className="reports-tabs" value={activeTab} onChange={setActiveTab}>
           <Tabs.List>
             <Tabs.Tab value="daily" leftSection={<IconChartBar size={16} />}>
               {t('reports.dailySales')}
@@ -361,10 +342,10 @@ export default function Reports() {
           </Tabs.List>
 
           {/* Daily Sales Report - FR-4.1 to FR-4.7 */}
-          <Tabs.Panel value="daily" pt="xl">
-            <Stack gap="lg">
+          <Tabs.Panel value="daily" pt={16} className="report-table-page">
+            <Stack gap={16} className="report-content">
               {/* FR-4.6: Date picker */}
-              <Group>
+              <Group className="report-filters">
                 <DateInput
                   label={t('reports.selectDate')}
                   placeholder={t('reports.selectDate')}
@@ -381,45 +362,50 @@ export default function Reports() {
                 <>
                   {/* Summary stats - FR-4.2 to FR-4.4 */}
                   <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="md">
-                    <ReportStatCard
+                    <MetricCard
                       title={t('reports.totalRevenue')}
                       value={formatCurrency(dailyReport.totalRevenue)}
                       icon={IconCurrencyDollar}
-                      color="teal"
                     />
-                    <ReportStatCard
+                    <MetricCard
                       title={t('reports.transactionCount')}
                       value={dailyReport.transactionCount}
                       icon={IconReceipt}
-                      color="blue"
                     />
-                    <ReportStatCard
+                    <MetricCard
                       title={t('reports.totalProfit')}
                       value={formatCurrency(dailyReport.totalProfit)}
                       icon={IconTrendingUp}
-                      color="green"
                     />
                   </SimpleGrid>
 
                   {/* Invoice-wise breakdown */}
-                  <Card shadow="sm" radius="md" withBorder>
-                    <Title order={4} mb="md">
+                  <Card className="pos-panel report-panel" padding={0} withBorder>
+                    <Title order={2} className="report-panel-title">
                       {t('reports.invoiceWiseSales', 'Invoice Wise Sales')}
                     </Title>
-                    <Divider mb="md" />
 
-                    <Table striped highlightOnHover>
+                    <DataTable
+                      label={t('reports.invoiceWiseSales', 'Invoice Wise Sales')}
+                      className="report-invoice-table"
+                    >
                       <Table.Thead>
                         <Table.Tr>
-                          <Table.Th>{t('reports.time', 'Time')}</Table.Th>
-                          <Table.Th>{t('reports.invoiceNumber', 'Invoice #')}</Table.Th>
-                          <Table.Th>{t('common.total')}</Table.Th>
-                          <Table.Th>{t('reports.discount', 'Discount')}</Table.Th>
-                          <Table.Th>{t('reports.profit')}</Table.Th>
-                          <Table.Th style={{ textAlign: 'center' }}>
+                          <Table.Th scope="col">{t('reports.time', 'Time')}</Table.Th>
+                          <Table.Th scope="col">{t('reports.invoiceNumber', 'Invoice #')}</Table.Th>
+                          <Table.Th scope="col" className="pos-cell-number">
+                            {t('common.total')}
+                          </Table.Th>
+                          <Table.Th scope="col" className="pos-cell-number">
+                            {t('reports.discount', 'Discount')}
+                          </Table.Th>
+                          <Table.Th scope="col" className="pos-cell-number">
+                            {t('reports.profit')}
+                          </Table.Th>
+                          <Table.Th scope="col" className="pos-cell-center">
                             {t('reports.onlinePayment', 'Online')}
                           </Table.Th>
-                          <Table.Th style={{ textAlign: 'center' }}>
+                          <Table.Th scope="col" className="pos-cell-center">
                             {t('common.actions', 'Actions')}
                           </Table.Th>
                         </Table.Tr>
@@ -436,33 +422,39 @@ export default function Reports() {
                         ) : (
                           dailyReport.invoices.map((invoice, index) => (
                             <Table.Tr key={index}>
-                              <Table.Td>{formatDateTime(invoice.created_at)}</Table.Td>
-                              <Table.Td fw={500}>{invoice.invoice_number}</Table.Td>
                               <Table.Td>
-                                <Badge color="teal" variant="light">
-                                  {formatCurrency(invoice.total_amount)}
-                                </Badge>
+                                <bdi dir="ltr">{formatDateTime(invoice.created_at)}</bdi>
                               </Table.Td>
-                              <Table.Td>
+                              <Table.Th scope="row">
+                                <bdi dir="ltr" className="pos-number">
+                                  {invoice.invoice_number}
+                                </bdi>
+                              </Table.Th>
+                              <Table.Td className="pos-cell-number">
+                                <bdi dir="ltr" className="pos-number">
+                                  {formatCurrency(invoice.total_amount)}
+                                </bdi>
+                              </Table.Td>
+                              <Table.Td className="pos-cell-number">
                                 {invoice.discount > 0 ? (
-                                  <Badge color="orange" variant="light">
-                                    -{formatCurrency(invoice.discount)}
-                                  </Badge>
+                                  <bdi dir="ltr" className="pos-number report-discount">
+                                    {formatCurrency(-invoice.discount)}
+                                  </bdi>
                                 ) : (
                                   <Text size="sm" c="dimmed">
                                     —
                                   </Text>
                                 )}
                               </Table.Td>
-                              <Table.Td>
-                                <Badge color="green" variant="light">
+                              <Table.Td className="pos-cell-number">
+                                <bdi dir="ltr" className="pos-number">
                                   {formatCurrency(invoice.total_profit)}
-                                </Badge>
+                                </bdi>
                               </Table.Td>
                               <Table.Td>
                                 <div style={{ display: 'flex', justifyContent: 'center' }}>
                                   {invoice.is_online_payment ? (
-                                    <IconCheck size={18} color="green" stroke={3} />
+                                    <IconCheck size={18} color="var(--pos-accent)" stroke={3} />
                                   ) : null}
                                 </div>
                               </Table.Td>
@@ -470,7 +462,7 @@ export default function Reports() {
                                 <div style={{ display: 'flex', justifyContent: 'center' }}>
                                   <ActionIcon
                                     variant="subtle"
-                                    color="blue"
+                                    size={32}
                                     onClick={async () => {
                                       try {
                                         const config = await electron.getConfig();
@@ -487,7 +479,7 @@ export default function Reports() {
                                         if (!result.success) {
                                           showError(
                                             result.error ||
-                                            t('errors.printFailed', 'Failed to print receipt')
+                                              t('errors.printFailed', 'Failed to print receipt')
                                           );
                                         } else {
                                           showSuccess(
@@ -514,7 +506,7 @@ export default function Reports() {
                           ))
                         )}
                       </Table.Tbody>
-                    </Table>
+                    </DataTable>
                   </Card>
                 </>
               )}
@@ -522,9 +514,9 @@ export default function Reports() {
           </Tabs.Panel>
 
           {/* Lifetime Sales Report */}
-          <Tabs.Panel value="lifetime" pt="xl">
-            <Stack gap="lg">
-              <Group>
+          <Tabs.Panel value="lifetime" pt={16} className="report-table-page">
+            <Stack gap={16} className="report-content">
+              <Group className="report-filters">
                 <Select
                   label={t('reports.dateRange')}
                   leftSection={<IconFilter size={16} />}
@@ -544,44 +536,46 @@ export default function Reports() {
               {salesReport && (
                 <>
                   <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="md">
-                    <ReportStatCard
+                    <MetricCard
                       title={t('reports.totalRevenue')}
                       value={formatCurrency(salesReport.totalRevenue)}
                       icon={IconCurrencyDollar}
-                      color="teal"
                     />
-                    <ReportStatCard
+                    <MetricCard
                       title={t('reports.transactionCount')}
                       value={salesReport.transactionCount}
                       icon={IconReceipt}
-                      color="blue"
                     />
-                    <ReportStatCard
+                    <MetricCard
                       title={t('reports.totalProfit')}
                       value={formatCurrency(salesReport.totalProfit)}
                       icon={IconTrendingUp}
-                      color="green"
                     />
                   </SimpleGrid>
 
-                  <Card shadow="sm" radius="md" withBorder>
-                    <Title order={4} mb="md">
+                  <Card className="pos-panel report-panel" padding={0} withBorder>
+                    <Title order={2} className="report-panel-title">
                       {t('reports.salesHistory')}
                     </Title>
-                    <Divider mb="md" />
 
-                    <Table striped highlightOnHover>
+                    <DataTable label={t('reports.salesHistory')} className="report-invoice-table">
                       <Table.Thead>
                         <Table.Tr>
-                          <Table.Th>{t('reports.saleDate')}</Table.Th>
-                          <Table.Th>{t('reports.invoiceNumber', 'Invoice #')}</Table.Th>
-                          <Table.Th>{t('common.total')}</Table.Th>
-                          <Table.Th>{t('reports.discount', 'Discount')}</Table.Th>
-                          <Table.Th>{t('reports.profit')}</Table.Th>
-                          <Table.Th style={{ textAlign: 'center' }}>
+                          <Table.Th scope="col">{t('reports.saleDate')}</Table.Th>
+                          <Table.Th scope="col">{t('reports.invoiceNumber', 'Invoice #')}</Table.Th>
+                          <Table.Th scope="col" className="pos-cell-number">
+                            {t('common.total')}
+                          </Table.Th>
+                          <Table.Th scope="col" className="pos-cell-number">
+                            {t('reports.discount', 'Discount')}
+                          </Table.Th>
+                          <Table.Th scope="col" className="pos-cell-number">
+                            {t('reports.profit')}
+                          </Table.Th>
+                          <Table.Th scope="col" className="pos-cell-center">
                             {t('reports.onlinePayment', 'Online')}
                           </Table.Th>
-                          <Table.Th style={{ textAlign: 'center' }}>
+                          <Table.Th scope="col" className="pos-cell-center">
                             {t('common.actions', 'Actions')}
                           </Table.Th>
                         </Table.Tr>
@@ -598,33 +592,39 @@ export default function Reports() {
                         ) : (
                           salesReport.sales.map((sale) => (
                             <Table.Tr key={sale.id}>
-                              <Table.Td>{formatDateTime(sale.sale_date)}</Table.Td>
-                              <Table.Td fw={500}>{sale.invoice_number}</Table.Td>
                               <Table.Td>
-                                <Badge color="teal" variant="light">
-                                  {formatCurrency(sale.total_amount)}
-                                </Badge>
+                                <bdi dir="ltr">{formatDateTime(sale.sale_date)}</bdi>
                               </Table.Td>
-                              <Table.Td>
+                              <Table.Th scope="row">
+                                <bdi dir="ltr" className="pos-number">
+                                  {sale.invoice_number}
+                                </bdi>
+                              </Table.Th>
+                              <Table.Td className="pos-cell-number">
+                                <bdi dir="ltr" className="pos-number">
+                                  {formatCurrency(sale.total_amount)}
+                                </bdi>
+                              </Table.Td>
+                              <Table.Td className="pos-cell-number">
                                 {sale.discount > 0 ? (
-                                  <Badge color="orange" variant="light">
-                                    -{formatCurrency(sale.discount)}
-                                  </Badge>
+                                  <bdi dir="ltr" className="pos-number report-discount">
+                                    {formatCurrency(-sale.discount)}
+                                  </bdi>
                                 ) : (
                                   <Text size="sm" c="dimmed">
                                     —
                                   </Text>
                                 )}
                               </Table.Td>
-                              <Table.Td>
-                                <Badge color="green" variant="light">
+                              <Table.Td className="pos-cell-number">
+                                <bdi dir="ltr" className="pos-number">
                                   {formatCurrency(sale.profit)}
-                                </Badge>
+                                </bdi>
                               </Table.Td>
                               <Table.Td>
                                 <div style={{ display: 'flex', justifyContent: 'center' }}>
                                   {sale.is_online_payment ? (
-                                    <IconCheck size={18} color="green" stroke={3} />
+                                    <IconCheck size={18} color="var(--pos-accent)" stroke={3} />
                                   ) : null}
                                 </div>
                               </Table.Td>
@@ -632,7 +632,7 @@ export default function Reports() {
                                 <div style={{ display: 'flex', justifyContent: 'center' }}>
                                   <ActionIcon
                                     variant="subtle"
-                                    color="blue"
+                                    size={32}
                                     onClick={async () => {
                                       try {
                                         const config = await electron.getConfig();
@@ -649,7 +649,7 @@ export default function Reports() {
                                         if (!result.success) {
                                           showError(
                                             result.error ||
-                                            t('errors.printFailed', 'Failed to print receipt')
+                                              t('errors.printFailed', 'Failed to print receipt')
                                           );
                                         } else {
                                           showSuccess(
@@ -676,7 +676,7 @@ export default function Reports() {
                           ))
                         )}
                       </Table.Tbody>
-                    </Table>
+                    </DataTable>
                   </Card>
                 </>
               )}
@@ -684,49 +684,51 @@ export default function Reports() {
           </Tabs.Panel>
 
           {/* Inventory Report - FR-4.8 to FR-4.11 */}
-          <Tabs.Panel value="inventory" pt="xl">
+          <Tabs.Panel value="inventory" pt={16} className="report-multi-page">
             {inventoryReport && (
-              <Stack gap="lg">
+              <Stack gap={16}>
                 {/* Summary stats - FR-4.9, FR-4.10 */}
                 <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="md">
-                  <ReportStatCard
+                  <MetricCard
                     title={t('reports.inventoryValue')}
                     value={formatCurrency(inventoryReport.totalValue)}
                     icon={IconCurrencyDollar}
-                    color="green"
                   />
-                  <ReportStatCard
+                  <MetricCard
                     title={t('inventory.quantity')}
                     value={inventoryReport.totalQuantity.toFixed(2)}
                     icon={IconPackage}
-                    color="blue"
                   />
-                  <ReportStatCard
+                  <MetricCard
                     title={t('reports.totalItems')}
                     value={inventoryReport.itemCount}
                     icon={IconReceipt}
-                    color="grape"
                   />
                 </SimpleGrid>
 
                 {/* FR-4.11: Low stock items */}
                 {inventoryReport.lowStockItems.length > 0 && (
-                  <Card shadow="sm" radius="md" withBorder>
-                    <Title order={4} mb="md">
-                      <Group gap="xs">
-                        <IconAlertTriangle size={20} color="var(--mantine-color-orange-6)" />
-                        {t('reports.lowStockItems')} ({inventoryReport.lowStockItems.length})
-                      </Group>
+                  <Card className="pos-panel report-panel" padding={0} withBorder>
+                    <Title order={2} className="report-panel-title">
+                      <IconAlertTriangle
+                        size={19}
+                        color="var(--mantine-color-orange-7)"
+                        aria-hidden="true"
+                      />
+                      {t('reports.lowStockItems')} ({inventoryReport.lowStockItems.length})
                     </Title>
-                    <Divider mb="md" />
 
-                    <Table striped highlightOnHover>
+                    <DataTable label={t('reports.lowStockItems')}>
                       <Table.Thead>
                         <Table.Tr>
-                          <Table.Th>{t('inventory.fishName')}</Table.Th>
-                          <Table.Th>{t('inventory.currentStock')}</Table.Th>
-                          <Table.Th>{t('common.status')}</Table.Th>
-                          <Table.Th>{t('inventory.totalValue')}</Table.Th>
+                          <Table.Th scope="col">{t('inventory.fishName')}</Table.Th>
+                          <Table.Th scope="col" className="pos-cell-number">
+                            {t('inventory.currentStock')}
+                          </Table.Th>
+                          <Table.Th scope="col">{t('common.status')}</Table.Th>
+                          <Table.Th scope="col" className="pos-cell-number">
+                            {t('inventory.totalValue')}
+                          </Table.Th>
                         </Table.Tr>
                       </Table.Thead>
                       <Table.Tbody>
@@ -737,7 +739,7 @@ export default function Reports() {
                               <Table.Td fw={500}>
                                 <Text>{item.name}</Text>
                               </Table.Td>
-                              <Table.Td>
+                              <Table.Td className="pos-cell-number">
                                 {parseFloat(item.quantity).toFixed(2)} {t(`units.kg`, 'KG')}
                               </Table.Td>
                               <Table.Td>
@@ -745,37 +747,44 @@ export default function Reports() {
                                   {status.label}
                                 </Badge>
                               </Table.Td>
-                              <Table.Td>{formatCurrency(item.item_value)}</Table.Td>
+                              <Table.Td className="pos-cell-number">
+                                <bdi dir="ltr">{formatCurrency(item.item_value)}</bdi>
+                              </Table.Td>
                             </Table.Tr>
                           );
                         })}
                       </Table.Tbody>
-                    </Table>
+                    </DataTable>
                   </Card>
                 )}
 
                 {/* Full inventory list */}
-                <Card shadow="sm" radius="md" withBorder>
-                  <Title order={4} mb="md">
+                <Card className="pos-panel report-panel" padding={0} withBorder>
+                  <Title order={2} className="report-panel-title">
                     {t('reports.inventoryReport')}
                   </Title>
-                  <Divider mb="md" />
 
-                  <Table striped highlightOnHover>
+                  <DataTable label={t('reports.inventoryReport')}>
                     <Table.Thead>
                       <Table.Tr>
-                        <Table.Th>{t('inventory.fishName')}</Table.Th>
-                        <Table.Th>{t('inventory.quantity')}</Table.Th>
-                        <Table.Th>{t('inventory.unit')}</Table.Th>
-                        <Table.Th>{t('inventory.purchasePrice')}</Table.Th>
-                        <Table.Th>{t('inventory.totalValue')}</Table.Th>
-                        <Table.Th>{t('common.status')}</Table.Th>
+                        <Table.Th scope="col">{t('inventory.fishName')}</Table.Th>
+                        <Table.Th scope="col" className="pos-cell-number">
+                          {t('inventory.quantity')}
+                        </Table.Th>
+                        <Table.Th scope="col">{t('inventory.unit')}</Table.Th>
+                        <Table.Th scope="col" className="pos-cell-number">
+                          {t('inventory.purchasePrice')}
+                        </Table.Th>
+                        <Table.Th scope="col" className="pos-cell-number">
+                          {t('inventory.totalValue')}
+                        </Table.Th>
+                        <Table.Th scope="col">{t('common.status')}</Table.Th>
                       </Table.Tr>
                     </Table.Thead>
                     <Table.Tbody>
                       {inventoryReport.items.length === 0 ? (
                         <Table.Tr>
-                          <Table.Td colSpan={7}>
+                          <Table.Td colSpan={6}>
                             <Text c="dimmed" ta="center" py="xl">
                               {t('common.noData')}
                             </Text>
@@ -789,10 +798,16 @@ export default function Reports() {
                               <Table.Td fw={500}>
                                 <Text>{item.name}</Text>
                               </Table.Td>
-                              <Table.Td>{parseFloat(item.quantity).toFixed(2)}</Table.Td>
+                              <Table.Td className="pos-cell-number">
+                                {parseFloat(item.quantity).toFixed(2)}
+                              </Table.Td>
                               <Table.Td>{t(`units.kg`, 'KG')}</Table.Td>
-                              <Table.Td>{formatCurrency(item.purchase_price)}</Table.Td>
-                              <Table.Td>{formatCurrency(item.item_value)}</Table.Td>
+                              <Table.Td className="pos-cell-number">
+                                <bdi dir="ltr">{formatCurrency(item.purchase_price)}</bdi>
+                              </Table.Td>
+                              <Table.Td className="pos-cell-number">
+                                <bdi dir="ltr">{formatCurrency(item.item_value)}</bdi>
+                              </Table.Td>
                               <Table.Td>
                                 <Badge color={status.color} variant={status.variant} size="sm">
                                   {status.label}
@@ -803,16 +818,16 @@ export default function Reports() {
                         })
                       )}
                     </Table.Tbody>
-                  </Table>
+                  </DataTable>
                 </Card>
               </Stack>
             )}
           </Tabs.Panel>
 
           {/* Product Performance Tab */}
-          <Tabs.Panel value="performance" pt="xl">
-            <Stack gap="lg">
-              <Group>
+          <Tabs.Panel value="performance" pt={16} className="report-table-page">
+            <Stack gap={16} className="report-content">
+              <Group className="report-filters">
                 <Select
                   label={t('reports.dateRange')}
                   placeholder={t('reports.selectDate')}
@@ -833,51 +848,50 @@ export default function Reports() {
                 <>
                   {/* Summary stats */}
                   <SimpleGrid cols={{ base: 1, sm: 4 }} spacing="md">
-                    <ReportStatCard
+                    <MetricCard
                       title={t('reports.totalItems')}
                       value={performanceData.summary.unique_products_sold}
                       icon={IconPackage}
-                      color="blue"
                     />
-                    <ReportStatCard
+                    <MetricCard
                       title={t('reports.totalRevenue')}
                       value={formatCurrency(performanceData.summary.total_revenue)}
                       icon={IconCurrencyDollar}
-                      color="green"
                     />
-                    <ReportStatCard
+                    <MetricCard
                       title={t('reports.totalProfit')}
                       value={formatCurrency(performanceData.summary.total_profit)}
                       icon={IconTrendingUp}
-                      color="teal"
                     />
-                    <ReportStatCard
+                    <MetricCard
                       title={t('reports.transactionCount')}
                       value={performanceData.summary.total_transactions}
                       icon={IconReceipt}
-                      color="violet"
                     />
                   </SimpleGrid>
 
                   {/* Product performance table */}
-                  <Card shadow="sm" radius="md" withBorder>
-                    <Title order={4} mb="md">
+                  <Card className="pos-panel report-panel" padding={0} withBorder>
+                    <Title order={2} className="report-panel-title">
                       {t('reports.productPerformance')}
                     </Title>
-                    <Divider mb="md" />
-                    <Table striped highlightOnHover>
+                    <DataTable label={t('reports.productPerformance')}>
                       <Table.Thead>
                         <Table.Tr>
-                          <Table.Th>{t('sales.product')}</Table.Th>
-                          <Table.Th style={{ textAlign: 'right' }}>
+                          <Table.Th scope="col">{t('sales.product')}</Table.Th>
+                          <Table.Th scope="col" className="pos-cell-number">
                             {t('reports.quantitySold')}
                           </Table.Th>
-                          <Table.Th style={{ textAlign: 'right' }}>{t('reports.revenue')}</Table.Th>
-                          <Table.Th style={{ textAlign: 'right' }}>{t('reports.profit')}</Table.Th>
-                          <Table.Th style={{ textAlign: 'right' }}>
+                          <Table.Th scope="col" className="pos-cell-number">
+                            {t('reports.revenue')}
+                          </Table.Th>
+                          <Table.Th scope="col" className="pos-cell-number">
+                            {t('reports.profit')}
+                          </Table.Th>
+                          <Table.Th scope="col" className="pos-cell-number">
                             {t('reports.averageTransaction')}
                           </Table.Th>
-                          <Table.Th style={{ textAlign: 'right' }}>
+                          <Table.Th scope="col" className="pos-cell-number">
                             {t('reports.transactionCount')}
                           </Table.Th>
                         </Table.Tr>
@@ -907,26 +921,26 @@ export default function Reports() {
                                   <Text fw={500}>{getDisplayName(product)}</Text>
                                 </Group>
                               </Table.Td>
-                              <Table.Td style={{ textAlign: 'right' }}>
+                              <Table.Td className="pos-cell-number">
                                 {product.total_quantity_sold?.toFixed(2)}
                               </Table.Td>
-                              <Table.Td style={{ textAlign: 'right' }}>
-                                {formatCurrency(product.total_revenue)}
+                              <Table.Td className="pos-cell-number">
+                                <bdi dir="ltr">{formatCurrency(product.total_revenue)}</bdi>
                               </Table.Td>
-                              <Table.Td style={{ textAlign: 'right' }}>
-                                {formatCurrency(product.total_profit)}
+                              <Table.Td className="pos-cell-number">
+                                <bdi dir="ltr">{formatCurrency(product.total_profit)}</bdi>
                               </Table.Td>
-                              <Table.Td style={{ textAlign: 'right' }}>
+                              <Table.Td className="pos-cell-number">
                                 {product.avg_quantity_per_sale?.toFixed(2)}
                               </Table.Td>
-                              <Table.Td style={{ textAlign: 'right' }}>
+                              <Table.Td className="pos-cell-number">
                                 {product.transaction_count}
                               </Table.Td>
                             </Table.Tr>
                           ))
                         )}
                       </Table.Tbody>
-                    </Table>
+                    </DataTable>
                   </Card>
                 </>
               )}
@@ -934,9 +948,9 @@ export default function Reports() {
           </Tabs.Panel>
 
           {/* Sales Trends Tab */}
-          <Tabs.Panel value="trends" pt="xl">
-            <Stack gap="lg">
-              <Group>
+          <Tabs.Panel value="trends" pt={16} className="report-multi-page">
+            <Stack gap={16}>
+              <Group className="report-filters">
                 <Select
                   label={t('reports.dateRange')}
                   placeholder={t('reports.selectDate')}
@@ -957,38 +971,34 @@ export default function Reports() {
                 <>
                   {/* Summary comparison */}
                   <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="md">
-                    <ReportStatCard
+                    <MetricCard
                       title={t('reports.revenue')}
                       value={formatCurrency(trendsData.currentPeriod.revenue)}
                       icon={IconCurrencyDollar}
-                      color="green"
                     />
-                    <ReportStatCard
+                    <MetricCard
                       title={t('reports.profit')}
                       value={formatCurrency(trendsData.currentPeriod.profit)}
                       icon={IconTrendingUp}
-                      color="teal"
                     />
-                    <ReportStatCard
+                    <MetricCard
                       title={t('reports.transactionCount')}
                       value={trendsData.currentPeriod.transactions}
                       icon={IconReceipt}
-                      color="blue"
                     />
                   </SimpleGrid>
 
                   {/* Revenue & Profit Chart */}
-                  <Card shadow="sm" radius="md" withBorder>
-                    <Title order={4} mb="md">
+                  <Card className="pos-panel report-panel" padding={0} withBorder>
+                    <Title order={2} className="report-panel-title">
                       {t('reports.revenue')} & {t('reports.profit')}
                     </Title>
-                    <Divider mb="md" />
                     {trendsData.dailyTrends.length === 0 ? (
                       <Text c="dimmed" ta="center" py="xl">
                         {t('reports.noSalesData')}
                       </Text>
                     ) : (
-                      <ResponsiveContainer width="100%" height={300}>
+                      <ResponsiveContainer className="report-chart" width="100%" height={300}>
                         <LineChart data={trendsData.dailyTrends}>
                           <CartesianGrid strokeDasharray="3 3" />
                           <XAxis dataKey="date" tick={{ fontSize: 12 }} />
@@ -998,14 +1008,14 @@ export default function Reports() {
                           <Line
                             type="monotone"
                             dataKey="revenue"
-                            stroke="#228be6"
+                            stroke="#08766b"
                             name={t('reports.revenue')}
                             strokeWidth={2}
                           />
                           <Line
                             type="monotone"
                             dataKey="profit"
-                            stroke="#40c057"
+                            stroke="#516d9b"
                             name={t('reports.profit')}
                             strokeWidth={2}
                           />
@@ -1015,17 +1025,16 @@ export default function Reports() {
                   </Card>
 
                   {/* Daily Transactions Chart */}
-                  <Card shadow="sm" radius="md" withBorder>
-                    <Title order={4} mb="md">
+                  <Card className="pos-panel report-panel" padding={0} withBorder>
+                    <Title order={2} className="report-panel-title">
                       {t('reports.transactionCount')}
                     </Title>
-                    <Divider mb="md" />
                     {trendsData.dailyTrends.length === 0 ? (
                       <Text c="dimmed" ta="center" py="xl">
                         {t('reports.noSalesData')}
                       </Text>
                     ) : (
-                      <ResponsiveContainer width="100%" height={250}>
+                      <ResponsiveContainer className="report-chart" width="100%" height={250}>
                         <BarChart data={trendsData.dailyTrends}>
                           <CartesianGrid strokeDasharray="3 3" />
                           <XAxis dataKey="date" tick={{ fontSize: 12 }} />
@@ -1034,7 +1043,7 @@ export default function Reports() {
                           <Legend />
                           <Bar
                             dataKey="transactions"
-                            fill="#7950f2"
+                            fill="#08766b"
                             name={t('reports.transactionCount')}
                           />
                         </BarChart>
@@ -1043,18 +1052,19 @@ export default function Reports() {
                   </Card>
 
                   {/* Top Products */}
-                  <Card shadow="sm" radius="md" withBorder>
-                    <Title order={4} mb="md">
+                  <Card className="pos-panel report-panel" padding={0} withBorder>
+                    <Title order={2} className="report-panel-title">
                       {t('reports.topSelling')}
                     </Title>
-                    <Divider mb="md" />
-                    <Table striped highlightOnHover>
+                    <DataTable label={t('reports.topSelling')}>
                       <Table.Thead>
                         <Table.Tr>
-                          <Table.Th>#</Table.Th>
-                          <Table.Th>{t('sales.product')}</Table.Th>
-                          <Table.Th style={{ textAlign: 'right' }}>{t('reports.revenue')}</Table.Th>
-                          <Table.Th style={{ textAlign: 'right' }}>
+                          <Table.Th scope="col">#</Table.Th>
+                          <Table.Th scope="col">{t('sales.product')}</Table.Th>
+                          <Table.Th scope="col" className="pos-cell-number">
+                            {t('reports.revenue')}
+                          </Table.Th>
+                          <Table.Th scope="col" className="pos-cell-number">
                             {t('reports.quantitySold')}
                           </Table.Th>
                         </Table.Tr>
@@ -1072,22 +1082,22 @@ export default function Reports() {
                           trendsData.topProducts.map((product, idx) => (
                             <Table.Tr key={idx}>
                               <Table.Td>
-                                <Badge color={idx === 0 ? 'gold' : idx === 1 ? 'gray' : 'orange'}>
+                                <bdi dir="ltr" className="pos-number">
                                   #{idx + 1}
-                                </Badge>
+                                </bdi>
                               </Table.Td>
                               <Table.Td fw={500}>{getDisplayName(product)}</Table.Td>
-                              <Table.Td style={{ textAlign: 'right' }}>
-                                {formatCurrency(product.revenue)}
+                              <Table.Td className="pos-cell-number">
+                                <bdi dir="ltr">{formatCurrency(product.revenue)}</bdi>
                               </Table.Td>
-                              <Table.Td style={{ textAlign: 'right' }}>
+                              <Table.Td className="pos-cell-number">
                                 {product.quantity_sold?.toFixed(2)}
                               </Table.Td>
                             </Table.Tr>
                           ))
                         )}
                       </Table.Tbody>
-                    </Table>
+                    </DataTable>
                   </Card>
                 </>
               )}
@@ -1095,9 +1105,9 @@ export default function Reports() {
           </Tabs.Panel>
 
           {/* Supplier Restock Report Tab */}
-          <Tabs.Panel value="supplier" pt="xl">
-            <Stack gap="lg">
-              <Group>
+          <Tabs.Panel value="supplier" pt={16} className="report-table-page">
+            <Stack gap={16} className="report-content">
+              <Group className="report-filters">
                 <Select
                   label={t('reports.dateRange')}
                   leftSection={<IconFilter size={16} />}
@@ -1117,34 +1127,39 @@ export default function Reports() {
               {supplierReport && (
                 <>
                   <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
-                    <ReportStatCard
+                    <MetricCard
                       title={t('reports.restockSpend', 'Total Restock Spend')}
                       value={formatCurrency(supplierReport.totalSpend)}
                       icon={IconCurrencyDollar}
-                      color="red"
                     />
-                    <ReportStatCard
+                    <MetricCard
                       title={t('reports.restockCount', 'Restock Count')}
                       value={supplierReport.restockCount}
                       icon={IconTruck}
-                      color="orange"
                     />
                   </SimpleGrid>
 
-                  <Card shadow="sm" radius="md" withBorder>
-                    <Title order={4} mb="md">
+                  <Card className="pos-panel report-panel" padding={0} withBorder>
+                    <Title order={2} className="report-panel-title">
                       {t('reports.supplierData', 'Supplier Restock Data')}
                     </Title>
-                    <Divider mb="md" />
 
-                    <Table striped highlightOnHover>
+                    <DataTable label={t('reports.supplierReport')}>
                       <Table.Thead>
                         <Table.Tr>
-                          <Table.Th>{t('reports.restockDate', 'Restock Date')}</Table.Th>
-                          <Table.Th>{t('supplier.supplierName', 'Supplier Name')}</Table.Th>
-                          <Table.Th>{t('reports.fishName')}</Table.Th>
-                          <Table.Th>{t('inventory.quantity')}</Table.Th>
-                          <Table.Th>{t('reports.purchaseAmount', 'Purchase Amount')}</Table.Th>
+                          <Table.Th scope="col">
+                            {t('reports.restockDate', 'Restock Date')}
+                          </Table.Th>
+                          <Table.Th scope="col">
+                            {t('supplier.supplierName', 'Supplier Name')}
+                          </Table.Th>
+                          <Table.Th scope="col">{t('reports.fishName')}</Table.Th>
+                          <Table.Th scope="col" className="pos-cell-number">
+                            {t('inventory.quantity')}
+                          </Table.Th>
+                          <Table.Th scope="col" className="pos-cell-number">
+                            {t('reports.purchaseAmount', 'Purchase Amount')}
+                          </Table.Th>
                         </Table.Tr>
                       </Table.Thead>
                       <Table.Tbody>
@@ -1159,20 +1174,24 @@ export default function Reports() {
                         ) : (
                           supplierReport.restocks.map((restock) => (
                             <Table.Tr key={restock.id}>
-                              <Table.Td>{formatDateTime(restock.restock_date)}</Table.Td>
+                              <Table.Td>
+                                <bdi dir="ltr">{formatDateTime(restock.restock_date)}</bdi>
+                              </Table.Td>
                               <Table.Td fw={500}>{restock.supplier_name || 'N/A'}</Table.Td>
                               <Table.Td>{restock.fish_name}</Table.Td>
-                              <Table.Td>{parseFloat(restock.quantity).toFixed(2)}</Table.Td>
-                              <Table.Td>
-                                <Badge color="red" variant="light">
+                              <Table.Td className="pos-cell-number">
+                                {parseFloat(restock.quantity).toFixed(2)}
+                              </Table.Td>
+                              <Table.Td className="pos-cell-number">
+                                <bdi dir="ltr" className="pos-number">
                                   {formatCurrency(restock.total_amount)}
-                                </Badge>
+                                </bdi>
                               </Table.Td>
                             </Table.Tr>
                           ))
                         )}
                       </Table.Tbody>
-                    </Table>
+                    </DataTable>
                   </Card>
                 </>
               )}

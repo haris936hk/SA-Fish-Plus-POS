@@ -2,9 +2,8 @@
 // Implements FR-2.1 to FR-2.24
 // Implements FR-2.1 to FR-2.24
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  Title,
   Text,
   Paper,
   Group,
@@ -20,7 +19,6 @@ import {
   Select,
   LoadingOverlay,
   Box,
-  Card,
   Tooltip
 } from '@mantine/core';
 import { useForm } from '@mantine/form';
@@ -37,6 +35,8 @@ import {
 import { useTranslation } from 'react-i18next';
 import { useElectron } from '../hooks/useElectron';
 import { useNotification } from '../hooks/useNotification';
+import PageHeader from './PageHeader';
+import DataTable from './DataTable';
 import { getStockStatus, formatCurrency, formatQuantity } from '../utils/stockStatus';
 
 export default function Inventory() {
@@ -48,6 +48,7 @@ export default function Inventory() {
   const [totalValue, setTotalValue] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch] = useDebouncedValue(searchQuery, 300); // FR-2.12
+  const tableRef = useRef(null);
   const [modalOpened, setModalOpened] = useState(false);
   const [editingFish, setEditingFish] = useState(null);
   const [restockModalOpened, setRestockModalOpened] = useState(false);
@@ -68,6 +69,10 @@ export default function Inventory() {
 
   const electron = useElectron();
   const { showSuccess, showError, showWarning } = useNotification();
+
+  useEffect(() => {
+    tableRef.current?.scrollTo(0, 0);
+  }, [debouncedSearch, pagination.page]);
 
   const form = useForm({
     initialValues: {
@@ -274,10 +279,9 @@ export default function Inventory() {
   // FR-2.13 to FR-2.17: Stock status badge
   const StockBadge = ({ quantity }) => {
     const status = getStockStatus(quantity);
-    const statusKey = status.label.toLowerCase().replace(' ', '');
     return (
       <Badge color={status.color} variant={status.variant} size="sm">
-        {t(`inventory.stockStatus.${statusKey}`, { defaultValue: status.label })}
+        {t(`inventory.stockStatus.${status.key}`, { defaultValue: status.label })}
       </Badge>
     );
   };
@@ -328,7 +332,7 @@ export default function Inventory() {
                 required
                 data-autofocus
               />
-              <Group justify="flex-end" mt="md">
+              <Group justify="flex-end" className="pos-dialog-actions">
                 <Button variant="default" onClick={() => window.location.reload()}>
                   {t('common.cancel')}
                 </Button>
@@ -342,125 +346,142 @@ export default function Inventory() {
   }
 
   return (
-    <Box pos="relative" style={{ minHeight: '100%' }}>
+    <div className="pos-page pos-workspace">
       <LoadingOverlay visible={loading} zIndex={1000} overlayProps={{ radius: 'sm', blur: 2 }} />
+      <PageHeader title={t('inventory.title')}>
+        <Button leftSection={<IconPlus size={16} />} onClick={handleAdd}>
+          {t('inventory.addFish')}
+        </Button>
+      </PageHeader>
 
-      <Stack gap="lg">
-        <Group justify="space-between" align="center">
-          <Title order={2}>{t('inventory.title')}</Title>
-          <Group>
-            <Button leftSection={<IconPlus size={16} />} onClick={handleAdd}>
-              {t('inventory.addFish')}
-            </Button>
-          </Group>
-        </Group>
-
-        {/* Search and stats */}
-        <Group justify="space-between">
+      <Paper className="pos-panel pos-data-panel" withBorder>
+        <div className="pos-toolbar">
           <TextInput
+            aria-label={t('inventory.searchPlaceholder')}
             placeholder={t('inventory.searchPlaceholder')}
             leftSection={<IconSearch size={16} />}
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.currentTarget.value)}
-            style={{ width: 300 }}
+            onChange={(event) => setSearchQuery(event.currentTarget.value)}
+            maw={360}
+            w="100%"
           />
-          {/* FR-2.18: Total inventory value */}
-          <Card shadow="xs" padding="xs" radius="md" withBorder>
-            <Group gap="xs">
-              <IconPackage size={18} />
-              <Text size="sm" fw={500}>
-                {t('inventory.totalValue')}: {formatCurrency(totalValue)}
-              </Text>
-              <Text size="xs" c="dimmed">
-                ({t('inventory.itemCount', { count: pagination.totalItems })})
-              </Text>
-            </Group>
-          </Card>
-        </Group>
+          <div className="pos-toolbar-summary">
+            <IconPackage size={17} aria-hidden="true" />
+            <Text size="sm">
+              {t('inventory.totalValue')}{' '}
+              <bdi dir="ltr" className="pos-number">
+                {formatCurrency(totalValue)}
+              </bdi>
+            </Text>
+            <Text size="xs" className="pos-secondary">
+              {t('inventory.itemCount', { count: pagination.totalItems })}
+            </Text>
+          </div>
+        </div>
 
-        {/* Inventory table */}
-        <Paper shadow="sm" radius="md" withBorder>
-          <Table striped highlightOnHover>
-            <Table.Thead>
+        <DataTable ref={tableRef} label={t('inventory.title')} className="inventory-table">
+          <colgroup>
+            <col />
+            <col />
+            <col />
+            <col />
+            <col />
+            <col className="pos-action-column" />
+          </colgroup>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th scope="col">{t('inventory.fishName')}</Table.Th>
+              <Table.Th scope="col" className="pos-cell-number">
+                {t('sales.avgPurchasePrice')}
+              </Table.Th>
+              <Table.Th scope="col" className="pos-cell-number">
+                {t('inventory.quantity')}
+              </Table.Th>
+              <Table.Th scope="col">{t('common.status')}</Table.Th>
+              <Table.Th scope="col" className="pos-cell-number">
+                {t('inventory.totalValue')}
+              </Table.Th>
+              <Table.Th scope="col">{t('common.actions')}</Table.Th>
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {items.length === 0 ? (
               <Table.Tr>
-                <Table.Th>{t('inventory.fishName')}</Table.Th>
-                <Table.Th>APP</Table.Th>
-                <Table.Th>{t('inventory.quantity')}</Table.Th>
-                <Table.Th>{t('common.status')}</Table.Th>
-                <Table.Th>{t('inventory.totalValue')}</Table.Th>
-                <Table.Th style={{ width: 100 }}>{t('common.actions')}</Table.Th>
+                <Table.Td colSpan={6}>
+                  <Text className="pos-empty">
+                    {searchQuery ? t('inventory.noFishFound') : t('inventory.addFirstFish')}
+                  </Text>
+                </Table.Td>
               </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {items.length === 0 ? (
-                <Table.Tr>
-                  <Table.Td colSpan={8}>
-                    <Text c="dimmed" ta="center" py="xl">
-                      {searchQuery ? t('inventory.noFishFound') : t('inventory.addFirstFish')}
-                    </Text>
+            ) : (
+              items.map((fish) => (
+                <Table.Tr key={fish.id}>
+                  <Table.Th scope="row" className="pos-row-name">
+                    <bdi>{fish.name}</bdi>
+                  </Table.Th>
+                  <Table.Td className="pos-cell-number">
+                    <bdi dir="ltr">{formatCurrency(fish.purchase_price || 0)}</bdi>
+                  </Table.Td>
+                  <Table.Td className="pos-cell-number">
+                    <bdi dir="ltr">{Number(fish.quantity).toFixed(2)}</bdi> {t('units.kg')}
+                  </Table.Td>
+                  <Table.Td>
+                    <StockBadge quantity={fish.quantity} />
+                  </Table.Td>
+                  <Table.Td className="pos-cell-number">
+                    <bdi dir="ltr">{formatCurrency(fish.fifo_value)}</bdi>
+                  </Table.Td>
+                  <Table.Td>
+                    <div className="pos-row-actions">
+                      <Tooltip label={t('inventory.restock')}>
+                        <ActionIcon
+                          size={32}
+                          variant="subtle"
+                          aria-label={t('inventory.restock')}
+                          onClick={() => handleRestockClick(fish)}
+                        >
+                          <IconCubePlus size={17} />
+                        </ActionIcon>
+                      </Tooltip>
+                      <Tooltip label={t('common.edit')}>
+                        <ActionIcon
+                          size={32}
+                          variant="subtle"
+                          aria-label={t('common.edit')}
+                          onClick={() => handleEdit(fish)}
+                        >
+                          <IconEdit size={17} />
+                        </ActionIcon>
+                      </Tooltip>
+                      <Tooltip label={t('common.delete')}>
+                        <ActionIcon
+                          size={32}
+                          variant="subtle"
+                          color="red"
+                          aria-label={t('common.delete')}
+                          onClick={() => handleDelete(fish)}
+                        >
+                          <IconTrash size={17} />
+                        </ActionIcon>
+                      </Tooltip>
+                    </div>
                   </Table.Td>
                 </Table.Tr>
-              ) : (
-                items.map((fish) => (
-                  <Table.Tr key={fish.id}>
-                    <Table.Td fw={500}>
-                      <Text size="sm">{fish.name}</Text>
-                    </Table.Td>
-                    <Table.Td>{formatCurrency(fish.purchase_price || 0)}</Table.Td>
-                    <Table.Td>{formatQuantity(fish.quantity)}</Table.Td>
-                    <Table.Td>
-                      <StockBadge quantity={fish.quantity} />
-                    </Table.Td>
-                    <Table.Td>{formatCurrency(fish.fifo_value)}</Table.Td>
-                    <Table.Td>
-                      <Group gap={4}>
-                        <Tooltip label={t('inventory.restock')}>
-                          <ActionIcon
-                            variant="subtle"
-                            color="green"
-                            onClick={() => handleRestockClick(fish)}
-                          >
-                            <IconCubePlus size={16} />
-                          </ActionIcon>
-                        </Tooltip>
-                        <Tooltip label={t('common.edit')}>
-                          <ActionIcon
-                            variant="subtle"
-                            color="blue"
-                            onClick={() => handleEdit(fish)}
-                          >
-                            <IconEdit size={16} />
-                          </ActionIcon>
-                        </Tooltip>
-                        <Tooltip label={t('common.delete')}>
-                          <ActionIcon
-                            variant="subtle"
-                            color="red"
-                            onClick={() => handleDelete(fish)}
-                          >
-                            <IconTrash size={16} />
-                          </ActionIcon>
-                        </Tooltip>
-                      </Group>
-                    </Table.Td>
-                  </Table.Tr>
-                ))
-              )}
-            </Table.Tbody>
-          </Table>
-        </Paper>
+              ))
+            )}
+          </Table.Tbody>
+        </DataTable>
 
-        {/* Pagination */}
         {pagination.totalPages > 1 && (
-          <Group justify="center">
+          <footer className="pos-table-footer">
             <Pagination
               value={pagination.page}
               total={pagination.totalPages}
               onChange={(page) => loadInventory(page)}
             />
-          </Group>
+          </footer>
         )}
-      </Stack>
+      </Paper>
 
       {/* Add/Edit Modal - FR-5.13, FR-5.14 */}
       <Modal
@@ -478,7 +499,7 @@ export default function Inventory() {
               {...form.getInputProps('name')}
             />
 
-            <Group justify="flex-end" mt="md">
+            <Group justify="flex-end" className="pos-dialog-actions">
               <Button variant="default" onClick={() => setModalOpened(false)}>
                 {t('common.cancel')}
               </Button>
@@ -494,15 +515,25 @@ export default function Inventory() {
       <Modal
         opened={restockModalOpened}
         onClose={() => setRestockModalOpened(false)}
-        title={`${t('inventory.restockFish')} ${stockingFish ? getDisplayName(stockingFish) : ''}`}
+        title={t('inventory.restockFish')}
         size="sm"
       >
         <form onSubmit={handleRestockSubmit}>
           <Stack>
-            <Text size="sm">
-              {t('inventory.currentStock')}:{' '}
-              {stockingFish ? formatQuantity(stockingFish.quantity) : ''}
-            </Text>
+            {stockingFish && (
+              <div className="pos-form-context">
+                <Text fw={600}>
+                  <bdi>{getDisplayName(stockingFish)}</bdi>
+                </Text>
+                <Text size="sm" className="pos-secondary">
+                  {t('inventory.currentStock')}{' '}
+                  <bdi dir="ltr" className="pos-number">
+                    {Number(stockingFish.quantity).toFixed(2)}
+                  </bdi>{' '}
+                  {t('units.kg')}
+                </Text>
+              </div>
+            )}
             <Select
               label={t('inventory.selectSupplier', 'Select Supplier')}
               placeholder={t('inventory.chooseSupplier', 'Choose a supplier')}
@@ -525,7 +556,7 @@ export default function Inventory() {
               required
             />
             <NumberInput
-              label={`${t('inventory.purchasePrice')} (per KG)`}
+              label={t('inventory.purchasePricePerKg')}
               placeholder={t('inventory.enterPricePerKg', 'Enter price per KG')}
               value={restockPurchasePrice}
               onChange={(val) => setRestockPurchasePrice(val)}
@@ -534,17 +565,17 @@ export default function Inventory() {
               prefix={t('common.currencyPrefix', 'PKR ')}
               required
             />
-            <Group justify="flex-end" mt="md">
+            <Group justify="flex-end" className="pos-dialog-actions">
               <Button variant="default" onClick={() => setRestockModalOpened(false)}>
                 {t('common.cancel')}
               </Button>
-              <Button type="submit" color="green" loading={restockSubmitting}>
+              <Button type="submit" loading={restockSubmitting}>
                 {t('inventory.restock')}
               </Button>
             </Group>
           </Stack>
         </form>
       </Modal>
-    </Box>
+    </div>
   );
 }

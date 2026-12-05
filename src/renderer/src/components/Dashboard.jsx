@@ -2,30 +2,14 @@
 // Implements FR-1.1 to FR-1.9
 // Includes bilingual support (English/Urdu)
 
-import { useState, useEffect, useCallback, memo } from 'react';
-import {
-  Title,
-  Text,
-  Paper,
-  Group,
-  Stack,
-  SimpleGrid,
-  Badge,
-  Timeline,
-  LoadingOverlay,
-  ThemeIcon,
-  Card,
-  Divider,
-  Box,
-  Alert
-} from '@mantine/core';
+import { useState, useEffect, useCallback } from 'react';
+import { Title, Text, Paper, SimpleGrid, Badge, LoadingOverlay, ThemeIcon } from '@mantine/core';
 import {
   IconFish,
   IconCurrencyDollar,
   IconReceipt,
   IconShoppingCart,
   IconAlertTriangle,
-  IconAlertCircle,
   IconPackage,
   IconPlus,
   IconEdit,
@@ -36,43 +20,19 @@ import {
 import { useTranslation } from 'react-i18next';
 import { formatCurrency, formatDateTime } from '../utils/stockStatus';
 
-// Stat card component
-const StatCard = memo(function StatCard({ title, value, icon: Icon, color, subtitle }) {
-  return (
-    <Paper shadow="sm" p="lg" radius="md" withBorder>
-      <Group justify="space-between" align="flex-start">
-        <Box>
-          <Text size="xs" tt="uppercase" fw={700} c="dimmed">
-            {title}
-          </Text>
-          <Text size="xl" fw={700} mt={4}>
-            {value}
-          </Text>
-          {subtitle && (
-            <Text size="xs" c="dimmed" mt={4}>
-              {subtitle}
-            </Text>
-          )}
-        </Box>
-        <ThemeIcon color={color} size={48} radius="md" variant="light">
-          <Icon size={28} />
-        </ThemeIcon>
-      </Group>
-    </Paper>
-  );
-});
+import PageHeader from './PageHeader';
+import MetricCard from './MetricCard';
 
-// Activity icon mapping
 const activityIcons = {
-  ADD_FISH: { icon: IconPlus, color: 'green' },
-  UPDATE_FISH: { icon: IconEdit, color: 'blue' },
-  DELETE_FISH: { icon: IconTrash, color: 'red' },
-  SALE: { icon: IconCash, color: 'teal' },
-  EXPORT: { icon: IconReceipt, color: 'grape' },
-  RESTOCK: { icon: IconPackage, color: 'indigo' },
-  ADD_SUPPLIER: { icon: IconTruck, color: 'green' },
-  UPDATE_SUPPLIER: { icon: IconEdit, color: 'blue' },
-  DELETE_SUPPLIER: { icon: IconTrash, color: 'red' }
+  ADD_FISH: IconPlus,
+  UPDATE_FISH: IconEdit,
+  DELETE_FISH: IconTrash,
+  SALE: IconCash,
+  EXPORT: IconReceipt,
+  RESTOCK: IconPackage,
+  ADD_SUPPLIER: IconTruck,
+  UPDATE_SUPPLIER: IconEdit,
+  DELETE_SUPPLIER: IconTrash
 };
 
 // Activity action translation keys
@@ -134,156 +94,121 @@ export default function Dashboard() {
     loadDashboardData();
   }, [loadDashboardData]);
 
-  // Helper to get display name
-  const getDisplayName = (item) => {
-    return item.name;
-  };
-
   return (
-    <Box pos="relative" style={{ minHeight: '100%' }}>
+    <div className="pos-page">
       <LoadingOverlay visible={loading} zIndex={1000} overlayProps={{ radius: 'sm', blur: 2 }} />
+      <PageHeader title={t('dashboard.title')} />
 
-      <Stack gap="lg">
-        <Title order={2}>{t('dashboard.title')}</Title>
+      <SimpleGrid cols={{ base: 2, lg: 4 }} spacing={16}>
+        <MetricCard title={t('dashboard.fishTypes')} value={stats.fishTypeCount} icon={IconFish} />
+        <MetricCard
+          title={t('dashboard.inventoryValue')}
+          value={formatCurrency(stats.inventoryValue)}
+          icon={IconPackage}
+        />
+        <MetricCard
+          title={t('dashboard.todayRevenue')}
+          value={formatCurrency(stats.todayRevenue)}
+          icon={IconCurrencyDollar}
+        />
+        <MetricCard
+          title={t('dashboard.todaySales')}
+          value={stats.todayTransactions}
+          icon={IconShoppingCart}
+        />
+      </SimpleGrid>
 
-        {/* Stats Grid - FR-1.1 to FR-1.4 */}
-        <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing="md">
-          <StatCard
-            title={t('dashboard.fishTypes')}
-            value={stats.fishTypeCount}
-            icon={IconFish}
-            color="blue"
-          />
-          <StatCard
-            title={t('dashboard.inventoryValue')}
-            value={formatCurrency(stats.inventoryValue)}
-            icon={IconPackage}
-            color="green"
-          />
-          <StatCard
-            title={t('dashboard.todayRevenue')}
-            value={formatCurrency(stats.todayRevenue)}
-            icon={IconCurrencyDollar}
-            color="teal"
-          />
-          <StatCard
-            title={t('dashboard.todaySales')}
-            value={stats.todayTransactions}
-            icon={IconShoppingCart}
-            color="grape"
-            subtitle={t('dashboard.transactions')}
-          />
-        </SimpleGrid>
-
-        <SimpleGrid cols={{ base: 1, md: 2 }} spacing="lg">
-          {/* Low Stock Alerts - FR-1.6 to FR-1.8 */}
-          <Card shadow="sm" radius="md" withBorder>
-            <Title order={4} mb="md">
-              <Group gap="xs">
-                <IconAlertTriangle size={20} />
-                {t('dashboard.lowStockAlerts')}
-              </Group>
+      <SimpleGrid cols={{ base: 1, md: 2 }} spacing={16}>
+        <Paper component="section" className="pos-panel dashboard-panel" withBorder>
+          <header className="pos-panel-header">
+            <Title order={2}>
+              <IconAlertTriangle size={19} stroke={1.7} aria-hidden="true" />
+              {t('dashboard.lowStockAlerts')}
             </Title>
-            <Divider mb="md" />
-
-            {lowStockItems.length === 0 ? (
-              <Text c="dimmed" ta="center" py="xl">
-                {t('dashboard.noLowStock')}
-              </Text>
-            ) : (
-              <Stack gap="sm">
-                {lowStockItems.slice(0, 5).map((item) => (
-                  <Alert
-                    key={item.id}
-                    color={item.alert_level === 'critical' ? 'red' : 'orange'}
-                    icon={
-                      item.alert_level === 'critical' ? (
-                        <IconAlertCircle size={16} />
-                      ) : (
-                        <IconAlertTriangle size={16} />
-                      )
-                    }
-                    title={getDisplayName(item)}
-                    variant="light"
-                  >
-                    <Group justify="space-between">
-                      <Text size="sm">
-                        {t('inventory.currentStock')}: {parseFloat(item.quantity).toFixed(2)}{' '}
-                        {t('units.kg', 'KG')}
+          </header>
+          {lowStockItems.length === 0 ? (
+            <Text className="pos-empty">{t('dashboard.noLowStock')}</Text>
+          ) : (
+            <ul className="dashboard-list">
+              {lowStockItems.slice(0, 5).map((item) => {
+                const critical = item.alert_level === 'critical';
+                return (
+                  <li key={item.id} className="dashboard-row">
+                    <div>
+                      <Text size="sm" fw={600}>
+                        <bdi>{item.name}</bdi>
                       </Text>
-                      <Badge color={item.alert_level === 'critical' ? 'red' : 'orange'}>
-                        {item.alert_level === 'critical'
-                          ? t('dashboard.criticalStock')
-                          : t('dashboard.warningStock')}
-                      </Badge>
-                    </Group>
-                  </Alert>
-                ))}
-                {lowStockItems.length > 5 && (
-                  <Text size="sm" c="dimmed" ta="center">
-                    +{lowStockItems.length - 5} {t('dashboard.lowStockAlerts').toLowerCase()}
-                  </Text>
-                )}
-              </Stack>
-            )}
-          </Card>
+                      <Text size="xs" className="pos-secondary">
+                        {t('inventory.currentStock')}{' '}
+                        <bdi dir="ltr" className="pos-number">
+                          {Number(item.quantity).toFixed(2)}
+                        </bdi>{' '}
+                        {t('units.kg')}
+                      </Text>
+                    </div>
+                    <Badge color={critical ? 'red' : 'orange'} variant="light">
+                      {t(critical ? 'dashboard.criticalStock' : 'dashboard.warningStock')}
+                    </Badge>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {lowStockItems.length > 5 && (
+            <Text size="xs" className="dashboard-list-footer pos-secondary">
+              +{lowStockItems.length - 5} {t('dashboard.lowStockAlerts').toLowerCase()}
+            </Text>
+          )}
+        </Paper>
 
-          {/* Recent Activity - FR-1.5 */}
-          <Card shadow="sm" radius="md" withBorder>
-            <Title order={4} mb="md">
-              <Group gap="xs">
-                <IconReceipt size={20} />
-                {t('dashboard.recentActivity')}
-              </Group>
+        <Paper component="section" className="pos-panel dashboard-panel" withBorder>
+          <header className="pos-panel-header">
+            <Title order={2}>
+              <IconReceipt size={19} stroke={1.7} aria-hidden="true" />
+              {t('dashboard.recentActivity')}
             </Title>
-            <Divider mb="md" />
-
-            {activities.length === 0 ? (
-              <Text c="dimmed" ta="center" py="xl">
-                {t('dashboard.noActivity')}
-              </Text>
-            ) : (
-              <Timeline active={-1} bulletSize={24} lineWidth={2}>
-                {activities.slice(0, 5).map((activity) => {
-                  const { icon: ActivityIcon, color } = activityIcons[activity.action] || {
-                    icon: IconReceipt,
-                    color: 'gray'
-                  };
-
-                  let descriptionText = activity.description;
-                  try {
-                    const parsed = JSON.parse(activity.description);
-                    if (parsed && parsed.key) {
-                      descriptionText = t(parsed.key, parsed.params);
-                    }
-                  } catch {
-                    descriptionText = activity.description.replace(/\.00/g, '');
-                  }
-
-                  return (
-                    <Timeline.Item
-                      key={activity.id}
-                      bullet={<ActivityIcon size={12} />}
-                      color={color}
-                      title={t(
-                        `dashboard.action.${activityActionKeys[activity.action]}`,
-                        activity.action.replace('_', ' ')
-                      )}
-                    >
-                      <Text c="dimmed" size="sm">
-                        {descriptionText}
-                      </Text>
-                      <Text size="xs" c="dimmed" mt={4}>
-                        {formatDateTime(activity.created_at)}
-                      </Text>
-                    </Timeline.Item>
-                  );
-                })}
-              </Timeline>
-            )}
-          </Card>
-        </SimpleGrid>
-      </Stack>
-    </Box>
+          </header>
+          {activities.length === 0 ? (
+            <Text className="pos-empty">{t('dashboard.noActivity')}</Text>
+          ) : (
+            <ul className="dashboard-list">
+              {activities.slice(0, 5).map((activity) => {
+                const ActivityIcon = activityIcons[activity.action] || IconReceipt;
+                let descriptionText = activity.description;
+                try {
+                  const parsed = JSON.parse(activity.description);
+                  if (parsed?.key) descriptionText = t(parsed.key, parsed.params);
+                } catch {
+                  descriptionText = activity.description.replace(/\.00/g, '');
+                }
+                return (
+                  <li key={activity.id} className="dashboard-row">
+                    <div className="dashboard-activity">
+                      <ThemeIcon size={28} variant="light">
+                        <ActivityIcon size={15} stroke={1.7} />
+                      </ThemeIcon>
+                      <div>
+                        <Text size="sm" fw={600}>
+                          {t(
+                            `dashboard.action.${activityActionKeys[activity.action]}`,
+                            activity.action.replace('_', ' ')
+                          )}
+                        </Text>
+                        <Text size="xs" className="pos-secondary">
+                          {descriptionText}
+                        </Text>
+                      </div>
+                    </div>
+                    <Text size="xs" className="dashboard-timestamp pos-secondary">
+                      <bdi dir="ltr">{formatDateTime(activity.created_at)}</bdi>
+                    </Text>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Paper>
+      </SimpleGrid>
+    </div>
   );
 }

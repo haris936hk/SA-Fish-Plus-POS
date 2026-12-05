@@ -230,7 +230,9 @@ body {
 }
 
 /* Adjust number input padding for RTL only when controls are visible */
-[dir='rtl'] .mantine-NumberInput-root:has(.mantine-NumberInput-controls) .mantine-NumberInput-input {
+[dir='rtl']
+  .mantine-NumberInput-root:has(.mantine-NumberInput-controls)
+  .mantine-NumberInput-input {
   padding-left: calc(var(--mantine-spacing-xs) * 4) !important;
   padding-right: var(--mantine-spacing-sm) !important;
 }
@@ -260,36 +262,12 @@ body {
   text-align: right;
 }
 
-/* Fixed table layout in RTL to keep header/body columns aligned */
-[dir='rtl'] .mantine-Table-table {
-  table-layout: fixed;
-}
-
-/* ===== LAYOUT FIXES ===== */
-
-/* RTL Stack maintains proper ordering */
-[dir='rtl'] .mantine-Stack-root {
-  align-items: stretch !important;
-}
-
 /* ===== MODAL FIXES ===== */
 
 /* RTL Modal adjustments */
 [dir='rtl'] .mantine-Modal-title {
   text-align: right !important;
   width: 100% !important;
-}
-
-/* ===== ALERT/BADGE FIXES ===== */
-
-/* RTL Alert/Paper content */
-[dir='rtl'] .mantine-Alert-message {
-  text-align: right !important;
-}
-
-/* RTL Badge alignment */
-[dir='rtl'] .mantine-Badge-root {
-  direction: rtl !important;
 }
 
 /* ===== TIMELINE FIXES ===== */
