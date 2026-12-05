@@ -56,21 +56,25 @@ import { useNotification } from '../hooks/useNotification';
 import { notifications } from '@mantine/notifications';
 import { formatCurrency, getStockStatus, formatDateTime } from '../utils/stockStatus';
 import { useReceiptActions } from '../hooks/useReceiptActions';
+import { translateError, isAuthRequiredError } from '../utils/errorMessages';
+import {
+  getBusinessDateString,
+  validateCalendarDate,
+  ERROR_CODES
+} from '../../../shared/validation/index.mjs';
 
 import PageHeader from './PageHeader';
 import DataTable from './DataTable';
 import MetricCard from './MetricCard';
 import ReceiptPrinterSettings from './ReceiptPrinterSettings';
+import { PinUnlockModal } from './InventoryPinGate';
 
 export default function Reports() {
   const { t } = useTranslation();
 
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const [selectedDate, setSelectedDate] = useState(() => {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  });
+  const [selectedDate, setSelectedDate] = useState(() => getBusinessDateString());
   const [dailyReport, setDailyReport] = useState(null);
   const [inventoryReport, setInventoryReport] = useState(null);
   const [salesReport, setSalesReport] = useState(null);
@@ -78,6 +82,9 @@ export default function Reports() {
   const [supplierReport, setSupplierReport] = useState(null);
   const [supplierFilter, setSupplierFilter] = useState('all');
   const [activeTab, setActiveTab] = useState('daily');
+  const [authBlocked, setAuthBlocked] = useState(false);
+  const [unlockModalOpened, setUnlockModalOpened] = useState(false);
+  const [authVersion, setAuthVersion] = useState(0);
 
   // Performance & Trends state
   const [performanceData, setPerformanceData] = useState(null);
@@ -94,121 +101,153 @@ export default function Reports() {
     return item[nameField] || item.name || '';
   };
 
-  // FR-4.1 to FR-4.7: Load daily report
-  const loadDailyReport = useCallback(async (dateStr) => {
-    setLoading(true);
-    try {
-      const result = await window.electron.getDailyReport(dateStr);
-      if (result.success) {
-        setDailyReport(result.data);
-      } else {
-        console.error(result.error || 'Failed to load daily report');
+  const handleReportFailure = useCallback(
+    (result) => {
+      if (isAuthRequiredError(result)) {
+        setAuthBlocked(true);
+        return;
       }
-    } catch (error) {
-      console.error('Daily report error:', error);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+      showError(translateError(result, t, 'errors.loadFailed'));
+    },
+    [showError, t]
+  );
+
+  // FR-4.1 to FR-4.7: Load daily report
+  const loadDailyReport = useCallback(
+    async (dateStr) => {
+      setLoading(true);
+      setAuthBlocked(false);
+      try {
+        const result = await electron.getDailyReport(dateStr);
+        if (result.success) {
+          setDailyReport(result.data);
+        } else {
+          handleReportFailure(result);
+        }
+      } catch {
+        showError(t('errors.loadFailed'));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [electron, handleReportFailure, showError, t]
+  );
 
   // FR-4.8 to FR-4.11: Load inventory report
   const loadInventoryReport = useCallback(async () => {
     setLoading(true);
+    setAuthBlocked(false);
     try {
-      const result = await window.electron.getInventoryReport();
+      const result = await electron.getInventoryReport();
       if (result.success) {
         setInventoryReport(result.data);
       } else {
-        console.error(result.error || 'Failed to load inventory report');
+        handleReportFailure(result);
       }
-    } catch (error) {
-      console.error('Inventory report error:', error);
+    } catch {
+      showError(t('errors.loadFailed'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [electron, handleReportFailure, showError, t]);
 
-  // New Feature: Load lifetime sales report
-  const loadSalesReport = useCallback(async (filter) => {
-    setLoading(true);
-    try {
-      const result = await window.electron.getSalesReport(filter);
-      if (result.success) {
-        setSalesReport(result.data);
-      } else {
-        console.error(result.error || 'Failed to load sales report');
+  // Load lifetime sales report
+  const loadSalesReport = useCallback(
+    async (filter) => {
+      setLoading(true);
+      setAuthBlocked(false);
+      try {
+        const result = await electron.getSalesReport(filter);
+        if (result.success) {
+          setSalesReport(result.data);
+        } else {
+          handleReportFailure(result);
+        }
+      } catch {
+        showError(t('errors.loadFailed'));
+      } finally {
+        setLoading(false);
       }
-    } catch (error) {
-      console.error('Sales report error:', error);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    },
+    [electron, handleReportFailure, showError, t]
+  );
 
-  // New Feature: Load supplier restock report
-  const loadSupplierReport = useCallback(async (filter) => {
-    setLoading(true);
-    try {
-      const result = await window.electron.getSupplierReport(filter);
-      if (result.success) {
-        setSupplierReport(result.data);
-      } else {
-        console.error(result.error || 'Failed to load supplier report');
+  // Load supplier restock report
+  const loadSupplierReport = useCallback(
+    async (filter) => {
+      setLoading(true);
+      setAuthBlocked(false);
+      try {
+        const result = await electron.getSupplierReport(filter);
+        if (result.success) {
+          setSupplierReport(result.data);
+        } else {
+          handleReportFailure(result);
+        }
+      } catch {
+        showError(t('errors.loadFailed'));
+      } finally {
+        setLoading(false);
       }
-    } catch (error) {
-      console.error('Supplier report error:', error);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    },
+    [electron, handleReportFailure, showError, t]
+  );
 
   // Load product performance data
-  const loadProductPerformance = useCallback(async (filter) => {
-    setLoading(true);
-    try {
-      const result = await window.electron.getProductPerformance(filter);
-      if (result.success) {
-        setPerformanceData(result.data);
-      } else {
-        console.error(result.error || 'Failed to load performance data');
+  const loadProductPerformance = useCallback(
+    async (filter) => {
+      setLoading(true);
+      setAuthBlocked(false);
+      try {
+        const result = await electron.getProductPerformance(filter);
+        if (result.success) {
+          setPerformanceData(result.data);
+        } else {
+          handleReportFailure(result);
+        }
+      } catch {
+        showError(t('errors.loadFailed'));
+      } finally {
+        setLoading(false);
       }
-    } catch (error) {
-      console.error('Performance report error:', error);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    },
+    [electron, handleReportFailure, showError, t]
+  );
 
   // Load sales trends data
-  const loadSalesTrends = useCallback(async (period) => {
-    setLoading(true);
-    try {
-      const result = await window.electron.getSalesTrends(period);
-      if (result.success) {
-        setTrendsData(result.data);
-      } else {
-        console.error(result.error || 'Failed to load trends data');
+  const loadSalesTrends = useCallback(
+    async (period) => {
+      setLoading(true);
+      setAuthBlocked(false);
+      try {
+        const result = await electron.getSalesTrends(period);
+        if (result.success) {
+          setTrendsData(result.data);
+        } else {
+          handleReportFailure(result);
+        }
+      } catch {
+        showError(t('errors.loadFailed'));
+      } finally {
+        setLoading(false);
       }
-    } catch (error) {
-      console.error('Trends report error:', error);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    },
+    [electron, handleReportFailure, showError, t]
+  );
 
   useEffect(() => {
     if (activeTab === 'daily') {
-      loadDailyReport(selectedDate);
+      void loadDailyReport(selectedDate);
     } else if (activeTab === 'inventory') {
-      loadInventoryReport();
+      void loadInventoryReport();
     } else if (activeTab === 'lifetime') {
-      loadSalesReport(salesFilter);
+      void loadSalesReport(salesFilter);
     } else if (activeTab === 'supplier') {
-      loadSupplierReport(supplierFilter);
+      void loadSupplierReport(supplierFilter);
     } else if (activeTab === 'performance') {
-      loadProductPerformance(performanceFilter);
+      void loadProductPerformance(performanceFilter);
     } else if (activeTab === 'trends') {
-      loadSalesTrends(trendsPeriod);
+      void loadSalesTrends(trendsPeriod);
     }
   }, [
     activeTab,
@@ -217,6 +256,7 @@ export default function Reports() {
     supplierFilter,
     performanceFilter,
     trendsPeriod,
+    authVersion,
     loadDailyReport,
     loadInventoryReport,
     loadSalesReport,
@@ -225,17 +265,15 @@ export default function Reports() {
     loadSalesTrends
   ]);
 
-  // FR-4.6: Handle date change
+  // FR-4.6: Handle date change using Asia/Karachi strict calendar validation
   const handleDateChange = (dateStr) => {
     if (dateStr) {
-      // FR-4.7: Validate date range (not in future)
-      const today = new Date();
-      const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-      if (dateStr > todayStr) {
-        showWarning(t('reports.futureDateError', 'Cannot select a future date'));
+      const check = validateCalendarDate(dateStr, { field: 'Report Date', allowFuture: false });
+      if (!check.ok) {
+        showWarning(translateError(check.issue, t, 'reports.futureDateError'));
         return;
       }
-      setSelectedDate(dateStr);
+      setSelectedDate(check.value);
     }
   };
 
@@ -243,7 +281,6 @@ export default function Reports() {
   const handleExport = async () => {
     setExporting(true);
     try {
-      // Map tab to export type and filter
       let type, filter;
       if (activeTab === 'daily') {
         type = 'daily';
@@ -262,10 +299,10 @@ export default function Reports() {
         filter = null;
       }
 
-      const result = await electron.exportCsv(type, selectedDate, filter);
+      const result = await electron.exportCsv(type, type === 'daily' ? selectedDate : null, filter);
       if (result.success) {
-        const filePath = result.data.filePath;
-        const fileName = filePath.split(/[\\/]/).pop();
+        const exportRef = result.data.exportId || result.data.filePath;
+        const fileName = result.data.fileName || result.data.filePath.split(/[\\/]/).pop();
         notifications.show({
           title: t('common.success', 'Success'),
           message: (
@@ -273,7 +310,16 @@ export default function Reports() {
               <Text size="sm" style={{ flex: 1, minWidth: 0 }} truncate>
                 {fileName}
               </Text>
-              <Button size="compact-xs" variant="light" onClick={() => electron.openFile(filePath)}>
+              <Button
+                size="compact-xs"
+                variant="light"
+                onClick={async () => {
+                  const openRes = await electron.openFile(exportRef);
+                  if (openRes && !openRes.success) {
+                    showError(translateError(openRes, t));
+                  }
+                }}
+              >
                 {t('common.open', 'Open')}
               </Button>
             </Group>
@@ -282,14 +328,13 @@ export default function Reports() {
           icon: <IconCheck size={18} />,
           autoClose: 8000
         });
-      } else {
-        if (result.error !== 'Export cancelled') {
-          showError(result.error || t('errors.saveFailed'));
-        }
+      } else if (isAuthRequiredError(result)) {
+        setUnlockModalOpened(true);
+      } else if (result.code !== ERROR_CODES.EXPORT_CANCELLED) {
+        showError(translateError(result, t, 'errors.saveFailed'));
       }
-    } catch (error) {
+    } catch {
       showError(t('errors.saveFailed'));
-      console.error('Export error:', error);
     } finally {
       setExporting(false);
     }
@@ -382,6 +427,18 @@ export default function Reports() {
               {t('reports.supplierReport', 'Supplier Report')}
             </Tabs.Tab>
           </Tabs.List>
+
+          {authBlocked && activeTab !== 'daily' && (
+            <Card withBorder p="xl" mt="md">
+              <Stack align="center" gap="sm">
+                <Title order={4}>{t('auth.unlockRequiredTitle')}</Title>
+                <Text size="sm" c="dimmed" ta="center">
+                  {t('auth.unlockRequiredMessage')}
+                </Text>
+                <Button onClick={() => setUnlockModalOpened(true)}>{t('auth.unlockNow')}</Button>
+              </Stack>
+            </Card>
+          )}
 
           {/* Daily Sales Report - FR-4.1 to FR-4.7 */}
           <Tabs.Panel value="daily" pt={16} className="report-table-page">
@@ -1155,6 +1212,16 @@ export default function Reports() {
           </Tabs.Panel>
         </Tabs>
       </Stack>
+
+      <PinUnlockModal
+        opened={unlockModalOpened}
+        onClose={() => setUnlockModalOpened(false)}
+        onUnlocked={() => {
+          setUnlockModalOpened(false);
+          setAuthBlocked(false);
+          setAuthVersion((v) => v + 1);
+        }}
+      />
     </Box>
   );
 }

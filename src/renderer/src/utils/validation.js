@@ -1,106 +1,65 @@
-// Validation utilities for SA Fish Plus
-// Implements FR-2.19 to FR-2.24
+// Renderer validation utilities — thin wrapper over centralized src/shared/validation/ schemas.
+// Eliminates duplicated business validation logic between main and renderer.
 
-// Default validation config (can be overridden)
-const DEFAULT_CONFIG = {
-  minPrice: 0.01,
-  maxPrice: 100000,
-  minQuantity: 0,
-  maxQuantity: 10000,
-  maxNameLength: 50
-};
+import {
+  DEFAULT_CONFIG,
+  validateFishPayload,
+  validateSupplierPayload,
+  validateRestockInput,
+  validateTransactionPayload,
+  validateReceiptPrinterSettings,
+  validateNormalizedString,
+  parseStrictDecimal
+} from '../../../shared/validation/index.mjs';
+import { translateFieldErrors, translateIssue } from './errorMessages';
 
-export function validateName(name, t, maxLength = DEFAULT_CONFIG.maxNameLength) {
-  if (!name || name.trim() === '') {
-    return t
-      ? t('inventory.validation.nameRequired', 'Fish name is required')
-      : 'Fish name is required';
-  }
-  if (name.length > maxLength) {
-    return t
-      ? t('inventory.validation.nameTooLong', {
-          max: maxLength,
-          defaultValue: `Fish name cannot exceed ${maxLength} characters`
-        })
-      : `Fish name cannot exceed ${maxLength} characters`;
-  }
-  return null;
+export function validateName(name, t, maxLength = DEFAULT_CONFIG.validation.maxNameLength) {
+  const res = validateNormalizedString(name, {
+    field: 'Fish Name',
+    required: true,
+    maxLength
+  });
+  return res.ok ? null : translateIssue(res.issue, t);
 }
 
-export function validatePrice(price, fieldName = 'Price', t, config = DEFAULT_CONFIG) {
-  const priceNum = parseFloat(price);
-  if (isNaN(priceNum)) {
-    return t
-      ? t('inventory.validation.invalidNumber', {
-          field: fieldName,
-          defaultValue: `${fieldName} must be a valid number`
-        })
-      : `${fieldName} must be a valid number`;
-  }
-  if (priceNum < config.minPrice) {
-    return t
-      ? t('inventory.validation.priceInvalid', {
-          field: fieldName,
-          min: config.minPrice,
-          max: config.maxPrice,
-          defaultValue: `${fieldName} must be at least ${config.minPrice}`
-        })
-      : `${fieldName} must be at least ${config.minPrice}`;
-  }
-  if (priceNum > config.maxPrice) {
-    return t
-      ? t('inventory.validation.priceInvalid', {
-          field: fieldName,
-          min: config.minPrice,
-          max: config.maxPrice,
-          defaultValue: `${fieldName} cannot exceed ${config.maxPrice}`
-        })
-      : `${fieldName} cannot exceed ${config.maxPrice}`;
-  }
-  return null;
+export function validatePrice(price, fieldName = 'Price', t, config = DEFAULT_CONFIG.validation) {
+  const res = parseStrictDecimal(price, {
+    maxDecimals: 2,
+    min: config.minPrice,
+    max: config.maxPrice,
+    allowString: true,
+    field: fieldName
+  });
+  return res.ok ? null : translateIssue(res.issue, t);
 }
 
-export function validateQuantity(quantity, t, config = DEFAULT_CONFIG) {
-  const quantityNum = parseFloat(quantity);
-  if (isNaN(quantityNum)) {
-    return t
-      ? t('inventory.validation.quantityRequired', 'Quantity must be a valid number')
-      : 'Quantity must be a valid number';
-  }
-  if (quantityNum < config.minQuantity) {
-    return t
-      ? t('inventory.validation.quantityInvalid', {
-          min: config.minQuantity,
-          max: config.maxQuantity,
-          defaultValue: `Quantity must be at least ${config.minQuantity}`
-        })
-      : `Quantity must be at least ${config.minQuantity}`;
-  }
-  if (quantityNum > config.maxQuantity) {
-    return t
-      ? t('inventory.validation.quantityInvalid', {
-          min: config.minQuantity,
-          max: config.maxQuantity,
-          defaultValue: `Quantity cannot exceed ${config.maxQuantity}`
-        })
-      : `Quantity cannot exceed ${config.maxQuantity}`;
-  }
-  return null;
+export function validateQuantity(quantity, t, config = DEFAULT_CONFIG.validation) {
+  const res = parseStrictDecimal(quantity, {
+    maxDecimals: 3,
+    min: config.minQuantity,
+    max: config.maxQuantity,
+    allowString: true,
+    field: 'Quantity'
+  });
+  return res.ok ? null : translateIssue(res.issue, t);
 }
 
-export function validateSaleQuantity(quantity, availableStock, t) {
-  const quantityNum = parseFloat(quantity);
-  if (isNaN(quantityNum) || quantityNum <= 0) {
-    return t
-      ? t('inventory.validation.quantityRequired', 'Quantity must be greater than 0')
-      : 'Quantity must be greater than 0';
-  }
-  if (quantityNum > availableStock) {
-    const unit = t ? t('units.kg', 'KG') : 'KG';
+export function validateSaleQuantity(
+  quantity,
+  availableStock,
+  t,
+  config = DEFAULT_CONFIG.validation
+) {
+  const baseErr = validateQuantity(quantity, t, config);
+  if (baseErr) return baseErr;
+  const num = Number(quantity);
+  if (num > availableStock) {
+    const unit = t ? t('units.kg', 'kg') : 'kg';
     return t
       ? t('sales.insufficientStock', {
           available: availableStock,
-          unit: unit,
+          max: availableStock,
+          unit,
           defaultValue: `Insufficient stock. Available: ${availableStock} ${unit}`
         })
       : `Insufficient stock. Available: ${availableStock} ${unit}`;
@@ -109,38 +68,60 @@ export function validateSaleQuantity(quantity, availableStock, t) {
 }
 
 export function validateSupplier(values, t) {
+  const res = validateSupplierPayload({
+    name: values?.name ?? '',
+    mobile: values?.mobile ?? '',
+    shop_name: values?.shop_name ?? '',
+    address: values?.address ?? ''
+  });
+  if (res.success) {
+    return { name: null, mobile: null, shop_name: null, address: null };
+  }
+  const translated = translateFieldErrors(res.fieldErrors, t);
   return {
-    name: validateName(values.name, t, 100),
-    mobile:
-      values.mobile && !/^[+]?[0-9]{8,15}$/.test(values.mobile.replace(/[\s-()]/g, ''))
-        ? t
-          ? t(
-              'supplier.validation.mobileInvalid',
-              'Mobile must be a valid phone number (8-15 digits)'
-            )
-          : 'Mobile must be a valid phone number (8-15 digits)'
-        : null,
-    shop_name:
-      values.shop_name && values.shop_name.length > 100
-        ? t
-          ? t('supplier.validation.shopNameTooLong', 'Shop Name cannot exceed 100 characters')
-          : 'Shop Name cannot exceed 100 characters'
-        : null,
-    address:
-      values.address && values.address.length > 255
-        ? t
-          ? t('supplier.validation.addressTooLong', 'Address cannot exceed 255 characters')
-          : 'Address cannot exceed 255 characters'
-        : null
+    name: translated.name || null,
+    mobile: translated.mobile || null,
+    shop_name: translated.shop_name || null,
+    address: translated.address || null
   };
 }
 
-export function validateFishForm(values, t, config = DEFAULT_CONFIG) {
+export function validateFishForm(values, t, config = DEFAULT_CONFIG.validation) {
+  const res = validateFishPayload({ name: values?.name ?? '' }, config);
+  if (res.success) return { name: null };
+  const translated = translateFieldErrors(res.fieldErrors, t);
+  return { name: translated.name || null };
+}
+
+export function validateRestockForm(
+  values,
+  t,
+  config = DEFAULT_CONFIG.validation,
+  unitType = 'kg'
+) {
+  const res = validateRestockInput(
+    {
+      fishId: values.fishId,
+      supplierId: values.supplierId ? Number(values.supplierId) : null,
+      amount: values.amount === '' ? undefined : Number(values.amount),
+      purchasePrice: values.purchasePrice === '' ? undefined : Number(values.purchasePrice)
+    },
+    config,
+    { unitType }
+  );
+  if (res.success) {
+    return { supplierId: null, amount: null, purchasePrice: null };
+  }
+  const translated = translateFieldErrors(res.fieldErrors, t);
   return {
-    name: validateName(values.name, t, config.maxNameLength)
+    supplierId: translated.supplierId || null,
+    amount: translated.amount || null,
+    purchasePrice: translated.purchasePrice || null
   };
 }
 
 export function hasErrors(errors) {
-  return Object.values(errors).some((error) => error !== null);
+  return Object.values(errors).some((error) => error !== null && error !== undefined);
 }
+
+export { validateTransactionPayload, validateReceiptPrinterSettings };

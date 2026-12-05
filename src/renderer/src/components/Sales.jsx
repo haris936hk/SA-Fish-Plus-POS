@@ -39,10 +39,20 @@ import { useTranslation } from 'react-i18next';
 import { useElectron } from '../hooks/useElectron';
 import { useNotification } from '../hooks/useNotification';
 import { useReceiptActions } from '../hooks/useReceiptActions';
+import { useValidationConfig } from '../hooks/useValidationConfig';
 import { formatCurrency } from '../utils/stockStatus';
+import { validateTransactionPayload } from '../utils/validation';
+import { translateError } from '../utils/errorMessages';
 import PageHeader from './PageHeader';
 import DataTable from './DataTable';
 import ReceiptPrinterSettings from './ReceiptPrinterSettings';
+
+function makeRequestId() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `sale-${Date.now()}-${Math.random().toString(16).slice(2, 12)}`;
+}
 
 export default function Sales() {
   const { t } = useTranslation();
@@ -73,16 +83,22 @@ export default function Sales() {
   const dialogOpen = checkoutModalOpen || clearCartModalOpen || printerSettingsOpen;
 
   const electron = useElectron();
+  const validationConfig = useValidationConfig();
   const { showSuccess, showError, showWarning } = useNotification();
   const { pending: receiptPending, runReceiptAction } = useReceiptActions();
+  const checkoutRequestIdRef = useRef(null);
+
+  useEffect(() => {
+    // Invalidate pending checkout requestId whenever cart or discount is edited
+    checkoutRequestIdRef.current = null;
+  }, [cart, discount]);
 
   // ==================== CHECKOUT HANDLER (defined early for useHotkeys) ====================
   const handleCheckoutClick = useCallback(() => {
     if (cart.length === 0 || submitting || receiptPending) return;
 
-    // Validate: every item must have a selling price > 0
     const zeroPriceItems = cart.filter(
-      (item) => !item.selling_price || Number(item.selling_price) <= 0
+      (item) => item.selling_price === '' || Number(item.selling_price) <= 0
     );
     if (zeroPriceItems.length > 0) {
       const names = zeroPriceItems.map((item) => item.name).join(', ');
@@ -94,8 +110,33 @@ export default function Sales() {
       return;
     }
 
+    const unitMap = new Map(cart.map((item) => [item.id, item.unit_type || 'kg']));
+    const subtotal = cart.reduce(
+      (sum, item) => sum + Number(item.quantity || 0) * Number(item.selling_price || 0),
+      0
+    );
+    const candidateDiscount = Number(discount) || 0;
+    const validationResult = validateTransactionPayload(
+      {
+        items: cart.map((item) => ({
+          fish_id: item.id,
+          quantity: Number(item.quantity),
+          selling_price: Number(item.selling_price)
+        })),
+        isOnlinePayment: false,
+        discount: candidateDiscount > subtotal ? candidateDiscount : Math.max(0, candidateDiscount)
+      },
+      validationConfig,
+      { unitTypesByFishId: unitMap }
+    );
+    if (!validationResult.success) {
+      showWarning(translateError(validationResult, t));
+      return;
+    }
+
+    checkoutRequestIdRef.current = makeRequestId();
     setCheckoutModalOpen(true);
-  }, [cart, submitting, receiptPending, showWarning, t]);
+  }, [cart, discount, submitting, receiptPending, showWarning, t, validationConfig]);
 
   // Use ref to always get latest function in useHotkeys
   const handleCheckoutRef = useRef(handleCheckoutClick);
@@ -392,19 +433,25 @@ export default function Sales() {
     submittingRef.current = true;
     setSubmitting(true);
     try {
+      if (!checkoutRequestIdRef.current) {
+        checkoutRequestIdRef.current = makeRequestId();
+      }
+
       const saleItems = cart.map((item) => ({
         fish_id: item.id,
-        quantity: item.quantity,
+        quantity: Number(item.quantity),
         selling_price: Number(item.selling_price) || 0
       }));
 
       const result = await electron.recordTransaction({
         items: saleItems,
-        isOnlinePayment: isOnline,
-        discount: Math.max(0, Math.min(totals.discount, totals.subtotal))
+        isOnlinePayment: Boolean(isOnline),
+        discount: Math.max(0, Math.min(totals.discount, totals.subtotal)),
+        requestId: checkoutRequestIdRef.current
       });
 
       if (result.success) {
+        checkoutRequestIdRef.current = null;
         showSuccess(
           `${t('sales.saleComplete')} ${t('common.total')}: ${formatCurrency(result.data.totalRecall)}`
         );
@@ -417,10 +464,9 @@ export default function Sales() {
         void handleReceipt(result.data.invoiceId, 'print', false);
         loadData(); // Refresh stock
       } else {
-        showError(result.error);
+        showError(translateError(result, t, 'errors.saveFailed'));
       }
-    } catch (error) {
-      console.error(error);
+    } catch {
       showError(t('errors.saveFailed'));
     } finally {
       submittingRef.current = false;
@@ -682,10 +728,10 @@ export default function Sales() {
                         onChange={(value) => setItemQuantity(item.id, value)}
                         aria-label={quantityLabel + ' · ' + item.name}
                         size="sm"
-                        min={0.1}
+                        min={validationConfig.minQuantity}
                         step={0.1}
-                        decimalScale={2}
-                        max={10000}
+                        decimalScale={3}
+                        max={validationConfig.maxQuantity}
                         allowDecimal
                         hideControls
                         className="input-center sales-cart-input"

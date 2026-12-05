@@ -5,8 +5,9 @@ import { useTranslation } from 'react-i18next';
 import { useElectron } from '../hooks/useElectron';
 import { useNotification } from '../hooks/useNotification';
 import { validateSupplier } from '../utils/validation';
+import { translateError, translateFieldErrors, isAuthRequiredError } from '../utils/errorMessages';
 
-export default function SupplierModal({ opened, onClose, onSuccess, initialData }) {
+export default function SupplierModal({ opened, onClose, onSuccess, initialData, onAuthRequired }) {
   const { t } = useTranslation();
   const electron = useElectron();
   const { showSuccess, showError } = useNotification();
@@ -23,26 +24,29 @@ export default function SupplierModal({ opened, onClose, onSuccess, initialData 
   });
 
   useEffect(() => {
-    if (initialData && opened) {
-      form.setValues({
-        name: initialData.name || '',
-        mobile: initialData.mobile || '',
-        shop_name: initialData.shop_name || '',
-        address: initialData.address || ''
-      });
+    if (opened) {
+      if (initialData) {
+        form.setValues({
+          name: initialData.name || '',
+          mobile: initialData.mobile || '',
+          shop_name: initialData.shop_name || '',
+          address: initialData.address || ''
+        });
+      } else {
+        form.reset();
+      }
+      form.clearErrors();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialData, opened]);
 
   const handleSubmit = async (values) => {
+    if (submitting) return;
     setSubmitting(true);
     try {
-      let result;
-      if (initialData) {
-        result = await electron.updateSupplier(initialData.id, values);
-      } else {
-        result = await electron.addSupplier(values);
-      }
+      const result = initialData
+        ? await electron.updateSupplier(initialData.id, values)
+        : await electron.addSupplier(values);
 
       if (result.success) {
         showSuccess(
@@ -52,12 +56,16 @@ export default function SupplierModal({ opened, onClose, onSuccess, initialData 
         );
         form.reset();
         onSuccess();
+      } else if (isAuthRequiredError(result) && typeof onAuthRequired === 'function') {
+        onAuthRequired(() => void handleSubmit(values));
       } else {
-        showError(result.error || t('supplier.addFailed', 'Failed to save supplier'));
+        if (result.fieldErrors) {
+          form.setErrors(translateFieldErrors(result.fieldErrors, t));
+        }
+        showError(translateError(result, t, 'supplier.addFailed'));
       }
-    } catch (error) {
+    } catch {
       showError(t('errors.unknownError', 'An unexpected error occurred'));
-      console.error(error);
     } finally {
       setSubmitting(false);
     }
@@ -86,7 +94,6 @@ export default function SupplierModal({ opened, onClose, onSuccess, initialData 
               label={t('supplier.supplierName', 'Supplier Name')}
               placeholder={t('supplier.enterSupplierName', 'Enter supplier name')}
               required
-              maxLength={100}
               {...form.getInputProps('name')}
             />
             <TextInput
@@ -94,20 +101,18 @@ export default function SupplierModal({ opened, onClose, onSuccess, initialData 
               placeholder={t('supplier.enterMobileNumber', 'Enter mobile number')}
               type="tel"
               dir="ltr"
-              maxLength={15}
+              maxLength={25}
               {...form.getInputProps('mobile')}
             />
           </SimpleGrid>
           <TextInput
             label={t('supplier.shopName', 'Shop Name')}
             placeholder={t('supplier.enterShopName', 'Enter shop name')}
-            maxLength={100}
             {...form.getInputProps('shop_name')}
           />
           <TextInput
             label={t('supplier.address', 'Address')}
             placeholder={t('supplier.enterAddress', 'Enter address')}
-            maxLength={255}
             {...form.getInputProps('address')}
           />
           <Group justify="flex-end" className="pos-dialog-actions">

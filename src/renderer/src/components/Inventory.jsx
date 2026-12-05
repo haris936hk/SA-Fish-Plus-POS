@@ -1,6 +1,5 @@
 // Inventory component for SA Fish Plus
-// Implements FR-2.1 to FR-2.24
-// Implements FR-2.1 to FR-2.24
+// Uses main-process Inventory PIN authorization, live validation config, idempotent restocks, and localized EN/UR errors.
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
@@ -18,7 +17,6 @@ import {
   NumberInput,
   Select,
   LoadingOverlay,
-  Box,
   Tooltip
 } from '@mantine/core';
 import { useForm } from '@mantine/form';
@@ -30,138 +28,158 @@ import {
   IconEdit,
   IconTrash,
   IconPackage,
-  IconCubePlus
+  IconCubePlus,
+  IconKey,
+  IconLock
 } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import { useElectron } from '../hooks/useElectron';
 import { useNotification } from '../hooks/useNotification';
+import { useValidationConfig } from '../hooks/useValidationConfig';
 import PageHeader from './PageHeader';
 import DataTable from './DataTable';
+import { InventoryPinGate, ChangePinModal } from './InventoryPinGate';
 import { getStockStatus, formatCurrency, formatQuantity } from '../utils/stockStatus';
+import { validateFishForm, validateRestockForm } from '../utils/validation';
+import { translateError, translateFieldErrors, isAuthRequiredError } from '../utils/errorMessages';
+import { ERROR_CODES, getUnitQuantitySpec } from '../../../shared/validation/index.mjs';
+
+function makeRequestId() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `req-${Date.now()}-${Math.random().toString(16).slice(2, 12)}`;
+}
 
 export default function Inventory() {
   const { t } = useTranslation();
+  const validationConfig = useValidationConfig();
 
-  const [loading, setLoading] = useState(true);
+  const [isAuthorized, setIsAuthorized] = useState(false);
+  const [changePinOpened, setChangePinOpened] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [items, setItems] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, totalItems: 0 });
   const [totalValue, setTotalValue] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
-  const [debouncedSearch] = useDebouncedValue(searchQuery, 300); // FR-2.12
+  const [debouncedSearch] = useDebouncedValue(searchQuery, 300);
   const tableRef = useRef(null);
   const [modalOpened, setModalOpened] = useState(false);
   const [editingFish, setEditingFish] = useState(null);
   const [restockModalOpened, setRestockModalOpened] = useState(false);
   const [stockingFish, setStockingFish] = useState(null);
-  const [restockQuantity, setRestockQuantity] = useState('');
-  const [restockPurchasePrice, setRestockPurchasePrice] = useState('');
-  const [restockSupplier, setRestockSupplier] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [restockSubmitting, setRestockSubmitting] = useState(false);
-
+  const restockRequestIdRef = useRef(null);
   const [suppliers, setSuppliers] = useState([]);
 
-  // PIN Verification State
-  const [isAuthorized, setIsAuthorized] = useState(false);
-  const [pinInput, setPinInput] = useState('');
-  const [pinError, setPinError] = useState('');
-  const INVENTORY_PIN = '1234'; // Hardcoded PIN
-
   const electron = useElectron();
-  const { showSuccess, showError, showWarning } = useNotification();
+  const { showSuccess, showError, showWarning, showInfo } = useNotification();
 
   useEffect(() => {
     tableRef.current?.scrollTo(0, 0);
   }, [debouncedSearch, pagination.page]);
 
   const form = useForm({
-    initialValues: {
-      name: ''
-    },
-    validate: (values) => {
-      const errors = {};
-      if (!values.name || values.name.trim() === '') {
-        errors.name = t('inventory.validation.nameRequired', 'Fish name is required');
-      } else if (values.name.length > 50) {
-        errors.name = t('inventory.validation.nameTooLong', {
-          max: 50,
-          defaultValue: 'Fish name cannot exceed 50 characters'
-        });
-      }
-      return errors;
-    }
+    initialValues: { name: '' },
+    validate: (values) => validateFishForm(values, t, validationConfig)
   });
 
-  // Helper to get display name
-  const getDisplayName = (item) => {
-    return item.name;
-  };
+  const restockForm = useForm({
+    initialValues: {
+      supplierId: '',
+      amount: '',
+      purchasePrice: ''
+    },
+    validate: (values) =>
+      validateRestockForm(
+        { ...values, fishId: stockingFish?.id || 1 },
+        t,
+        validationConfig,
+        stockingFish?.unit_type || 'kg'
+      )
+  });
 
-  // Load inventory data
+  const getDisplayName = (item) => item.name;
+
+  const handleAuthFailure = useCallback(
+    (result) => {
+      if (isAuthRequiredError(result)) {
+        setIsAuthorized(false);
+        showWarning(translateError(result, t));
+        return true;
+      }
+      return false;
+    },
+    [showWarning, t]
+  );
+
+  const loadSuppliers = useCallback(async () => {
+    try {
+      const result = await electron.getSuppliers();
+      if (result.success) {
+        setSuppliers(result.data.map((s) => ({ value: s.id.toString(), label: s.name })));
+      } else {
+        showError(translateError(result, t, 'errors.loadFailed'));
+      }
+    } catch {
+      showError(t('errors.loadFailed'));
+    }
+  }, [electron, showError, t]);
+
   const loadInventory = useCallback(
     async (page = 1) => {
+      if (!isAuthorized) return;
       setLoading(true);
       try {
-        let result;
-        if (debouncedSearch) {
-          // FR-2.10, FR-2.11: Search with case-insensitive matching
-          result = await window.electron.searchFish(debouncedSearch, page, 50);
-        } else {
-          // FR-2.8, FR-2.9: Paginated list
-          result = await window.electron.getAllFish(page, 50);
-        }
+        const trimmedSearch = debouncedSearch.trim();
+        const result = trimmedSearch
+          ? await electron.searchFish(trimmedSearch, page, 50)
+          : await electron.getAllFish(page, 50);
 
         if (result.success) {
           setItems(result.data.items);
           setPagination(result.data.pagination);
           setTotalValue(result.data.totalValue || 0);
-        } else {
-          console.error(result.error || 'Failed to load inventory');
+        } else if (!handleAuthFailure(result)) {
+          showError(translateError(result, t, 'errors.loadFailed'));
         }
-      } catch (error) {
-        console.error('Inventory error:', error);
+      } catch {
+        showError(t('errors.loadFailed'));
       } finally {
         setLoading(false);
       }
     },
-    [debouncedSearch]
+    [debouncedSearch, electron, handleAuthFailure, isAuthorized, showError, t]
   );
 
-  const loadSuppliers = useCallback(async () => {
-    try {
-      const result = await window.electron.getSuppliers();
-      if (result.success) {
-        setSuppliers(result.data.map((s) => ({ value: s.id.toString(), label: s.name })));
-      } else {
-        console.error(result.error || 'Failed to load suppliers');
-      }
-    } catch (error) {
-      console.error('Supplier load error:', error);
-    }
-  }, []);
-
+  // Only fetch protected inventory data AFTER authorization succeeds
   useEffect(() => {
-    loadInventory(1);
-    loadSuppliers();
-  }, [loadInventory, loadSuppliers]);
+    if (!isAuthorized) return;
+    void loadInventory(1);
+    void loadSuppliers();
+  }, [isAuthorized, loadInventory, loadSuppliers]);
 
-  // FR-2.1, FR-2.2: Add new fish
+  const handleLock = async () => {
+    await electron.lockInventory();
+    setIsAuthorized(false);
+    setItems([]);
+    showInfo(t('inventory.pin.lockedNotice'));
+  };
+
   const handleAdd = () => {
     setEditingFish(null);
     form.reset();
     setModalOpened(true);
   };
 
-  // FR-2.4: Edit fish (name only)
   const handleEdit = (fish) => {
     setEditingFish(fish);
-    form.setValues({
-      name: fish.name
-    });
+    form.setValues({ name: fish.name });
+    form.clearErrors();
     setModalOpened(true);
   };
 
-  // FR-2.5, FR-2.6: Delete fish with confirmation
   const handleDelete = (fish) => {
     modals.openConfirmModal({
       title: t('inventory.deleteFish'),
@@ -177,106 +195,96 @@ export default function Inventory() {
         const result = await electron.deleteFish(fish.id);
         if (result.success) {
           showSuccess(`${getDisplayName(fish)} ${t('common.success').toLowerCase()}`);
-          loadInventory(pagination.page);
-        } else {
-          showError(result.error || t('errors.deleteFailed'));
+          void loadInventory(pagination.page);
+        } else if (!handleAuthFailure(result)) {
+          showError(translateError(result, t, 'errors.deleteFailed'));
         }
       }
     });
   };
 
-  // Restock Handlers
   const handleRestockClick = (fish) => {
     setStockingFish(fish);
-    setRestockQuantity('');
-    setRestockPurchasePrice('');
-    setRestockSupplier('');
+    restockForm.reset();
+    restockRequestIdRef.current = makeRequestId();
+    void loadSuppliers();
     setRestockModalOpened(true);
   };
 
-  const handleRestockSubmit = async (e) => {
-    e.preventDefault();
-
-    // Immediate precise frontend validations
+  const handleRestockSubmit = async (values) => {
     if (!stockingFish || restockSubmitting) return;
-
-    if (!restockSupplier) {
-      showWarning('Please select a supplier.');
-      return;
-    }
-
-    const qty = Number(restockQuantity);
-    if (isNaN(qty) || qty <= 0 || qty > 10000) {
-      showWarning('Please enter a valid restock quantity (1 - 10000).');
-      return;
-    }
-
-    const price = Number(restockPurchasePrice);
-    if (isNaN(price) || price <= 0 || price > 100000) {
-      showWarning('Please enter a valid purchase price (1 - 100000).');
-      return;
+    if (!restockRequestIdRef.current) {
+      restockRequestIdRef.current = makeRequestId();
     }
 
     try {
       setRestockSubmitting(true);
-      const newQuantity = Number(stockingFish.quantity) + Number(restockQuantity);
+      const amountNum = Number(values.amount);
+      const priceNum = Number(values.purchasePrice);
+      const supplierIdNum = Number(values.supplierId);
+
       const result = await electron.restockFish(
         stockingFish.id,
-        Number(restockQuantity),
-        Number(restockPurchasePrice),
-        Number(restockSupplier)
+        amountNum,
+        priceNum,
+        supplierIdNum,
+        restockRequestIdRef.current
       );
 
       if (result.success) {
+        const updatedQty = result.data?.newQuantity ?? Number(stockingFish.quantity) + amountNum;
         showSuccess(
-          `${t('inventory.restock')} ${getDisplayName(stockingFish)}. ${t('inventory.quantity')}: ${formatQuantity(newQuantity)}`
+          `${t('inventory.restock')} ${getDisplayName(stockingFish)}. ${t('inventory.quantity')}: ${formatQuantity(updatedQty)}`
         );
+        restockRequestIdRef.current = null;
         setRestockModalOpened(false);
         setStockingFish(null);
-        setRestockQuantity('');
-        setRestockPurchasePrice('');
-        loadInventory(pagination.page);
-      } else {
-        showError(result.error || t('errors.saveFailed'));
+        restockForm.reset();
+        void loadInventory(pagination.page);
+      } else if (!handleAuthFailure(result)) {
+        if (result.fieldErrors) {
+          restockForm.setErrors(translateFieldErrors(result.fieldErrors, t));
+        }
+        if (result.code === ERROR_CODES.SUPPLIER_NOT_FOUND) {
+          void loadSuppliers();
+          restockForm.setFieldValue('supplierId', '');
+        }
+        showError(translateError(result, t, 'errors.saveFailed'));
       }
-    } catch (error) {
-      showError(`${t('errors.saveFailed')}: ${error.message}`);
-      console.error(error);
+    } catch {
+      showError(t('errors.saveFailed'));
     } finally {
       setRestockSubmitting(false);
     }
   };
 
-  // Submit form
   const handleSubmit = async (values) => {
     if (submitting) return;
     setSubmitting(true);
     try {
-      const payload = { ...values, name: values.name.trim() };
-      let result;
-      if (editingFish) {
-        result = await electron.updateFish(editingFish.id, payload);
-      } else {
-        result = await electron.addFish(payload);
-      }
+      const payload = { name: values.name.trim() };
+      const result = editingFish
+        ? await electron.updateFish(editingFish.id, payload)
+        : await electron.addFish(payload);
 
       if (result.success) {
-        showSuccess(editingFish ? t('common.success') : t('common.success'));
+        showSuccess(t('common.success'));
         setModalOpened(false);
         form.reset();
-        loadInventory(pagination.page);
-      } else {
-        showWarning(result.error || t('errors.saveFailed'));
+        void loadInventory(pagination.page);
+      } else if (!handleAuthFailure(result)) {
+        if (result.fieldErrors) {
+          form.setErrors(translateFieldErrors(result.fieldErrors, t));
+        }
+        showWarning(translateError(result, t, 'errors.saveFailed'));
       }
-    } catch (error) {
+    } catch {
       showError(t('errors.unknownError'));
-      console.error('Submit error:', error);
     } finally {
       setSubmitting(false);
     }
   };
 
-  // FR-2.13 to FR-2.17: Stock status badge
   const StockBadge = ({ quantity }) => {
     const status = getStockStatus(quantity);
     return (
@@ -286,72 +294,38 @@ export default function Inventory() {
     );
   };
 
-  const handlePinSubmit = (e) => {
-    e.preventDefault();
-    if (pinInput === INVENTORY_PIN) {
-      setIsAuthorized(true);
-      setPinError('');
-    } else {
-      setPinError(t('inventory.pin.error', 'Incorrect PIN. Please try again.'));
-      setPinInput('');
-    }
-  };
-
   if (!isAuthorized) {
-    return (
-      <Box
-        pos="relative"
-        style={{
-          minHeight: '100%',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center'
-        }}
-      >
-        <Modal
-          opened={true}
-          onClose={() => {}}
-          withCloseButton={false}
-          closeOnClickOutside={false}
-          closeOnEscape={false}
-          title={t('inventory.pin.title', 'Inventory Access')}
-        >
-          <form onSubmit={handlePinSubmit}>
-            <Stack>
-              <Text size="sm">
-                {t('inventory.pin.message', 'Please enter the PIN to access the inventory.')}
-              </Text>
-              <TextInput
-                label={t('inventory.pin.label', 'PIN')}
-                placeholder={t('inventory.pin.placeholder', 'Enter 4-digit PIN')}
-                type="password"
-                value={pinInput}
-                onChange={(e) => setPinInput(e.currentTarget.value)}
-                error={pinError}
-                maxLength={4}
-                required
-                data-autofocus
-              />
-              <Group justify="flex-end" className="pos-dialog-actions">
-                <Button variant="default" onClick={() => window.location.reload()}>
-                  {t('common.cancel')}
-                </Button>
-                <Button type="submit">{t('inventory.pin.verify', 'Verify')}</Button>
-              </Group>
-            </Stack>
-          </form>
-        </Modal>
-      </Box>
-    );
+    return <InventoryPinGate onAuthorized={() => setIsAuthorized(true)} />;
   }
+
+  const restockUnitSpec = getUnitQuantitySpec(stockingFish?.unit_type || 'kg');
 
   return (
     <div className="pos-page pos-workspace">
       <LoadingOverlay visible={loading} zIndex={1000} overlayProps={{ radius: 'sm', blur: 2 }} />
       <PageHeader title={t('inventory.title')}>
-        <Button leftSection={<IconPlus size={16} />} onClick={handleAdd}>
-          {t('inventory.addFish')}
-        </Button>
+        <Group gap="xs">
+          <Button
+            variant="default"
+            size="sm"
+            leftSection={<IconKey size={15} />}
+            onClick={() => setChangePinOpened(true)}
+          >
+            {t('inventory.pin.changeButton')}
+          </Button>
+          <Button
+            variant="subtle"
+            color="gray"
+            size="sm"
+            leftSection={<IconLock size={15} />}
+            onClick={handleLock}
+          >
+            {t('inventory.pin.lockButton')}
+          </Button>
+          <Button leftSection={<IconPlus size={16} />} onClick={handleAdd}>
+            {t('inventory.addFish')}
+          </Button>
+        </Group>
       </PageHeader>
 
       <Paper className="pos-panel pos-data-panel" withBorder>
@@ -361,6 +335,7 @@ export default function Inventory() {
             placeholder={t('inventory.searchPlaceholder')}
             leftSection={<IconSearch size={16} />}
             value={searchQuery}
+            maxLength={100}
             onChange={(event) => setSearchQuery(event.currentTarget.value)}
             maw={360}
             w="100%"
@@ -477,13 +452,13 @@ export default function Inventory() {
             <Pagination
               value={pagination.page}
               total={pagination.totalPages}
-              onChange={(page) => loadInventory(page)}
+              onChange={(page) => void loadInventory(page)}
             />
           </footer>
         )}
       </Paper>
 
-      {/* Add/Edit Modal - FR-5.13, FR-5.14 */}
+      {/* Add/Edit Fish Modal */}
       <Modal
         opened={modalOpened}
         onClose={() => setModalOpened(false)}
@@ -514,11 +489,14 @@ export default function Inventory() {
       {/* Restock Modal */}
       <Modal
         opened={restockModalOpened}
-        onClose={() => setRestockModalOpened(false)}
+        onClose={() => {
+          restockRequestIdRef.current = null;
+          setRestockModalOpened(false);
+        }}
         title={t('inventory.restockFish')}
         size="sm"
       >
-        <form onSubmit={handleRestockSubmit}>
+        <form onSubmit={restockForm.onSubmit(handleRestockSubmit)}>
           <Stack>
             {stockingFish && (
               <div className="pos-form-context">
@@ -538,35 +516,55 @@ export default function Inventory() {
               label={t('inventory.selectSupplier', 'Select Supplier')}
               placeholder={t('inventory.chooseSupplier', 'Choose a supplier')}
               data={suppliers}
-              value={restockSupplier}
-              onChange={(val) => setRestockSupplier(val)}
               required
               searchable
+              value={restockForm.values.supplierId}
+              error={restockForm.errors.supplierId}
+              onChange={(val) => {
+                restockRequestIdRef.current = makeRequestId();
+                restockForm.setFieldValue('supplierId', val || '');
+              }}
             />
             <NumberInput
               label={t('inventory.restockAmount')}
               placeholder={t('inventory.restockAmount')}
-              value={restockQuantity}
-              onChange={(val) => setRestockQuantity(val)}
-              min={0.1}
-              max={10000}
-              step={0.1}
-              decimalScale={1}
+              min={restockUnitSpec.discrete ? 1 : validationConfig.minQuantity}
+              max={validationConfig.maxQuantity}
+              step={restockUnitSpec.discrete ? 1 : 0.1}
+              decimalScale={restockUnitSpec.decimals}
+              allowDecimal={!restockUnitSpec.discrete}
               autoFocus
               required
+              value={restockForm.values.amount}
+              error={restockForm.errors.amount}
+              onChange={(val) => {
+                restockRequestIdRef.current = makeRequestId();
+                restockForm.setFieldValue('amount', val);
+              }}
             />
             <NumberInput
               label={t('inventory.purchasePricePerKg')}
               placeholder={t('inventory.enterPricePerKg', 'Enter price per KG')}
-              value={restockPurchasePrice}
-              onChange={(val) => setRestockPurchasePrice(val)}
-              min={1}
-              allowDecimal={false}
+              min={validationConfig.minPrice}
+              max={validationConfig.maxPrice}
+              decimalScale={2}
               prefix={t('common.currencyPrefix', 'PKR ')}
               required
+              value={restockForm.values.purchasePrice}
+              error={restockForm.errors.purchasePrice}
+              onChange={(val) => {
+                restockRequestIdRef.current = makeRequestId();
+                restockForm.setFieldValue('purchasePrice', val);
+              }}
             />
             <Group justify="flex-end" className="pos-dialog-actions">
-              <Button variant="default" onClick={() => setRestockModalOpened(false)}>
+              <Button
+                variant="default"
+                onClick={() => {
+                  restockRequestIdRef.current = null;
+                  setRestockModalOpened(false);
+                }}
+              >
                 {t('common.cancel')}
               </Button>
               <Button type="submit" loading={restockSubmitting}>
@@ -576,6 +574,8 @@ export default function Inventory() {
           </Stack>
         </form>
       </Modal>
+
+      <ChangePinModal opened={changePinOpened} onClose={() => setChangePinOpened(false)} />
     </div>
   );
 }

@@ -3,6 +3,8 @@ import { Alert, Button, Group, Modal, NumberInput, Select, Stack, Text } from '@
 import { IconRefresh, IconSettings } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import { useElectron } from '../hooks/useElectron';
+import { validateReceiptPrinterSettings } from '../utils/validation';
+import { translateError } from '../utils/errorMessages';
 
 export default function ReceiptPrinterSettings({ onOpenChange }) {
   const { t } = useTranslation();
@@ -53,17 +55,21 @@ export default function ReceiptPrinterSettings({ onOpenChange }) {
   const save = async (event) => {
     event.preventDefault();
     if (!settings || saving) return;
+    const preCheck = validateReceiptPrinterSettings(settings);
+    if (!preCheck.success) {
+      setError(translateError(preCheck, t, 'receipt.errors.invalidSettings'));
+      return;
+    }
     setSaving(true);
     setError('');
     try {
-      const result = await saveReceiptPrinter(settings);
+      const result = await saveReceiptPrinter(preCheck.data);
       if (result.success) {
         handleClose();
       } else {
-        setError(t(`receipt.errors.${result.code || 'settingsSaveFailed'}`));
+        setError(translateError(result, t, 'receipt.errors.settingsSaveFailed'));
       }
-    } catch (error) {
-      console.error('Failed to save receipt printer:', error);
+    } catch {
       setError(t('receipt.errors.settingsSaveFailed'));
     } finally {
       setSaving(false);

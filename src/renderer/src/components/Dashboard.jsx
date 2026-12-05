@@ -18,7 +18,10 @@ import {
   IconTruck
 } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
+import { useElectron } from '../hooks/useElectron';
+import { useNotification } from '../hooks/useNotification';
 import { formatCurrency, formatDateTime } from '../utils/stockStatus';
+import { translateError } from '../utils/errorMessages';
 
 import PageHeader from './PageHeader';
 import MetricCard from './MetricCard';
@@ -50,6 +53,8 @@ const activityActionKeys = {
 
 export default function Dashboard() {
   const { t } = useTranslation();
+  const electron = useElectron();
+  const { showError } = useNotification();
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState({
     fishTypeCount: 0,
@@ -64,31 +69,31 @@ export default function Dashboard() {
   const loadDashboardData = useCallback(async () => {
     setLoading(true);
     try {
-      // FR-1.1 to FR-1.4: Dashboard statistics
-      const statsResult = await window.electron.getDashboardStats();
+      const [statsResult, lowStockResult, activityResult] = await Promise.all([
+        electron.getDashboardStats(),
+        electron.getLowStockItems(),
+        electron.getRecentActivity()
+      ]);
+
       if (statsResult.success) {
         setStats(statsResult.data);
       } else {
-        console.error(statsResult.error || 'Failed to load statistics');
+        showError(translateError(statsResult, t, 'errors.loadFailed'));
       }
 
-      // FR-1.6 to FR-1.8: Low stock items
-      const lowStockResult = await window.electron.getLowStockItems();
       if (lowStockResult.success) {
         setLowStockItems(lowStockResult.data);
       }
 
-      // FR-1.5: Recent activity
-      const activityResult = await window.electron.getRecentActivity();
       if (activityResult.success) {
         setActivities(activityResult.data);
       }
-    } catch (error) {
-      console.error('Dashboard error:', error);
+    } catch {
+      showError(t('errors.loadFailed'));
     } finally {
       setLoading(false);
     }
-  }, []); // Empty dependency array - only run on mount
+  }, [electron, showError, t]);
 
   useEffect(() => {
     loadDashboardData();

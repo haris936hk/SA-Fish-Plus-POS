@@ -1,7 +1,7 @@
 // Suppliers component for SA Fish Plus
-// Displays and manages suppliers
+// Displays and manages suppliers with PIN authorization on mutations and localized errors.
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Text, Paper, Table, Button, LoadingOverlay, ActionIcon, Tooltip } from '@mantine/core';
 import { modals } from '@mantine/modals';
 import { IconPlus, IconBuildingStore, IconEdit, IconTrash } from '@tabler/icons-react';
@@ -9,7 +9,9 @@ import { useTranslation } from 'react-i18next';
 import { useElectron } from '../hooks/useElectron';
 import { useNotification } from '../hooks/useNotification';
 import { formatCurrency, formatDateTime } from '../utils/stockStatus';
+import { translateError, isAuthRequiredError } from '../utils/errorMessages';
 import SupplierModal from './SupplierModal';
+import { PinUnlockModal } from './InventoryPinGate';
 import PageHeader from './PageHeader';
 import DataTable from './DataTable';
 
@@ -21,25 +23,32 @@ export default function Suppliers() {
   const [suppliers, setSuppliers] = useState([]);
   const [supplierModalOpened, setSupplierModalOpened] = useState(false);
   const [editingSupplier, setEditingSupplier] = useState(null);
+  const [unlockModalOpened, setUnlockModalOpened] = useState(false);
+  const pendingActionRef = useRef(null);
+
+  const requestUnlockAndRetry = useCallback((retryFn) => {
+    pendingActionRef.current = retryFn;
+    setUnlockModalOpened(true);
+  }, []);
 
   const loadSuppliers = useCallback(async () => {
     setLoading(true);
     try {
-      const result = await window.electron.getSuppliers();
+      const result = await electron.getSuppliers();
       if (result.success) {
         setSuppliers(result.data);
       } else {
-        console.error(result.error || 'Failed to load suppliers');
+        showError(translateError(result, t, 'errors.loadFailed'));
       }
-    } catch (error) {
-      console.error('Supplier load error:', error);
+    } catch {
+      showError(t('errors.loadFailed'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [electron, showError, t]);
 
   useEffect(() => {
-    loadSuppliers();
+    void loadSuppliers();
   }, [loadSuppliers]);
 
   const handleAdd = () => {
@@ -50,6 +59,18 @@ export default function Suppliers() {
   const handleEdit = (supplier) => {
     setEditingSupplier(supplier);
     setSupplierModalOpened(true);
+  };
+
+  const executeDelete = async (supplier) => {
+    const result = await electron.deleteSupplier(supplier.id);
+    if (result.success) {
+      showSuccess(t('supplier.deleteSuccess', 'Supplier deleted successfully'));
+      void loadSuppliers();
+    } else if (isAuthRequiredError(result)) {
+      requestUnlockAndRetry(() => void executeDelete(supplier));
+    } else {
+      showError(translateError(result, t, 'errors.deleteFailed'));
+    }
   };
 
   const handleDelete = (supplier) => {
@@ -63,15 +84,7 @@ export default function Suppliers() {
       ),
       labels: { confirm: t('common.delete', 'Delete'), cancel: t('common.cancel', 'Cancel') },
       confirmProps: { color: 'red' },
-      onConfirm: async () => {
-        const result = await electron.deleteSupplier(supplier.id);
-        if (result.success) {
-          showSuccess(t('supplier.deleteSuccess', 'Supplier deleted successfully'));
-          loadSuppliers();
-        } else {
-          showError(result.error || t('errors.deleteFailed'));
-        }
-      }
+      onConfirm: () => void executeDelete(supplier)
     });
   };
 
@@ -197,9 +210,24 @@ export default function Suppliers() {
         onClose={() => setSupplierModalOpened(false)}
         onSuccess={() => {
           setSupplierModalOpened(false);
-          loadSuppliers();
+          void loadSuppliers();
         }}
         initialData={editingSupplier}
+        onAuthRequired={requestUnlockAndRetry}
+      />
+
+      <PinUnlockModal
+        opened={unlockModalOpened}
+        onClose={() => {
+          pendingActionRef.current = null;
+          setUnlockModalOpened(false);
+        }}
+        onUnlocked={() => {
+          setUnlockModalOpened(false);
+          const fn = pendingActionRef.current;
+          pendingActionRef.current = null;
+          if (typeof fn === 'function') fn();
+        }}
       />
     </div>
   );
