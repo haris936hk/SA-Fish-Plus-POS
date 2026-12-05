@@ -1,5 +1,5 @@
-// Preload script for SA Fish Plus
-// Exposes secure IPC methods to renderer via contextBridge
+// Sandboxed preload script for SA Fish Plus
+// Exposes ONLY explicit, allowlisted IPC methods via contextBridge (no Node built-ins, no generic invoke).
 
 const { contextBridge, ipcRenderer } = require('electron');
 
@@ -7,6 +7,14 @@ contextBridge.exposeInMainWorld('electron', {
   // ==================== CONFIG ====================
   getConfig: () => ipcRenderer.invoke('get-config'),
   updateConfig: (config) => ipcRenderer.invoke('update-config', config),
+
+  // ==================== INVENTORY AUTH ====================
+  getInventoryAuthStatus: () => ipcRenderer.invoke('inventory-auth-status'),
+  setupInventoryPin: (payload) => ipcRenderer.invoke('inventory-pin-setup', payload),
+  verifyInventoryPin: (pin) => ipcRenderer.invoke('inventory-pin-verify', pin),
+  changeInventoryPin: (payload) => ipcRenderer.invoke('inventory-pin-change', payload),
+  recoverInventoryPin: (payload) => ipcRenderer.invoke('inventory-pin-recover', payload),
+  lockInventory: () => ipcRenderer.invoke('inventory-pin-lock'),
 
   // ==================== DASHBOARD ====================
   getDashboardStats: () => ipcRenderer.invoke('get-dashboard-stats'),
@@ -18,8 +26,8 @@ contextBridge.exposeInMainWorld('electron', {
   searchFish: (query, page, pageSize) => ipcRenderer.invoke('search-fish', query, page, pageSize),
   addFish: (data) => ipcRenderer.invoke('add-fish', data),
   updateFish: (id, data) => ipcRenderer.invoke('update-fish', id, data),
-  restockFish: (id, amount, purchasePrice, supplierId) =>
-    ipcRenderer.invoke('restock-fish', id, amount, purchasePrice, supplierId),
+  restockFish: (id, amount, purchasePrice, supplierId, requestId) =>
+    ipcRenderer.invoke('restock-fish', id, amount, purchasePrice, supplierId, requestId),
   deleteFish: (id) => ipcRenderer.invoke('delete-fish', id),
   getSuppliers: () => ipcRenderer.invoke('get-suppliers'),
   addSupplier: (data) => ipcRenderer.invoke('add-supplier', data),
@@ -50,5 +58,5 @@ contextBridge.exposeInMainWorld('electron', {
   getSalesTrends: (period) => ipcRenderer.invoke('get-sales-trends', period),
 
   // ==================== UTILITY ====================
-  openFile: (filePath) => ipcRenderer.invoke('open-file', filePath)
+  openFile: (fileRef) => ipcRenderer.invoke('open-file', fileRef)
 });

@@ -1,15 +1,30 @@
-// Main process entry point for SA Fish Plus
-// Implements FR-5.5 to FR-5.7: Window configuration
+// Hardened Electron main process entry point for SA Fish Plus
+// Enforces sandbox: true, contextIsolation: true, nodeIntegration: false, custom app:// protocol,
+// strict CSP, navigation/window/permission lockdown, and awaited DB initialization before IPC.
 
-const { app, BrowserWindow, Menu } = require('electron');
-const path = require('path');
+const { app, BrowserWindow, Menu, protocol, session } = require('electron');
+const path = require('node:path');
+const { getCspHeader, createProtocolResponse } = require('./app-protocol');
+const { setTrustedMainWindow, clearTrustedMainWindow, isTrustedAppUrl } = require('./ipc-security');
 
 // Default App Name and Grouping
 app.setAppUserModelId('com.safishpluspos.app');
 app.setName('SAFISH PLUS POS');
 
-// Electron Performance: Disable default menu before app.whenReady()
-// (per https://www.electronjs.org/docs/latest/tutorial/performance)
+// Register custom privileged secure app:// scheme BEFORE app.whenReady()
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'app',
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      corsEnabled: true
+    }
+  }
+]);
+
+// Disable default menu before app.whenReady()
 Menu.setApplicationMenu(null);
 
 // Electron Performance / Hardware acceleration flags
@@ -17,53 +32,80 @@ app.commandLine.appendSwitch('enable-gpu-rasterization');
 app.commandLine.appendSwitch('enable-zero-copy');
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
 
-let mainWindow;
+const IS_DEV = process.env.NODE_ENV === 'development';
+const RENDERER_DIST_DIR = path.join(__dirname, '../renderer/dist');
+
+let mainWindow = null;
+
+// Global security lockdown for ALL created WebContents (main window + hidden receipt windows)
+app.on('web-contents-created', (_, contents) => {
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+
+  contents.on('will-navigate', (event, navigationUrl) => {
+    if (!isTrustedAppUrl(navigationUrl, IS_DEV)) {
+      event.preventDefault();
+    }
+  });
+
+  contents.on('will-attach-webview', (event) => {
+    event.preventDefault();
+  });
+});
 
 function createWindow() {
-  // Defer config import until actually needed
   const { getWindowConfig } = require('./config');
+  const { invalidateSession } = require('./inventory-auth');
+  const { clearSenderExports } = require('./file-access');
   const windowConfig = getWindowConfig();
 
   mainWindow = new BrowserWindow({
-    // FR-5.5: Default window size
     width: windowConfig.defaultWidth,
     height: windowConfig.defaultHeight,
-    // FR-5.6: Minimum window size
     minWidth: windowConfig.minWidth,
     minHeight: windowConfig.minHeight,
-    // FR-5.7: Allow resize (default behavior)
     resizable: true,
-    // Application icon (taskbar + title bar)
     icon: path.join(__dirname, '../../resources/icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
-      sandbox: false,
+      sandbox: true,
       nodeIntegration: false,
       contextIsolation: true,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
       v8CacheOptions: 'code'
     },
-    // Professional appearance
-    show: false, // Show when ready to prevent flash
+    show: false,
     backgroundColor: '#ffffff',
     title: 'SAFISH PLUS POS'
   });
 
-  // Show window when ready
-  mainWindow.once('ready-to-show', () => {
-    mainWindow.show();
-    // Maximize on start for better UX
-    mainWindow.maximize();
+  const senderId = mainWindow.webContents.id;
+  setTrustedMainWindow(mainWindow);
+
+  // Invalidate Inventory PIN session on unexpected reload/navigation
+  mainWindow.webContents.on('did-start-navigation', (_event, url, isInPlace, isMainFrame) => {
+    if (isMainFrame && !isInPlace) {
+      invalidateSession(senderId);
+    }
   });
 
-  if (process.env.NODE_ENV === 'development') {
+  mainWindow.once('ready-to-show', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.show();
+      mainWindow.maximize();
+    }
+  });
+
+  if (IS_DEV) {
     mainWindow.loadURL('http://localhost:5173');
-    // DevTools opens with F12 - commenting out auto-open to avoid Autofill warnings
-    // mainWindow.webContents.openDevTools();
   } else {
-    mainWindow.loadFile(path.join(__dirname, '../renderer/dist/index.html'));
+    mainWindow.loadURL('app://safish/index.html');
   }
 
   mainWindow.on('closed', () => {
+    invalidateSession(senderId);
+    clearSenderExports(senderId);
+    clearTrustedMainWindow();
     mainWindow = null;
   });
 
@@ -71,35 +113,65 @@ function createWindow() {
   logInfo('Main window created');
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   try {
-    // Deferred require() — per Electron docs, require() is expensive on Windows.
-    // Only load heavy modules when app is actually ready.
     const { initializeLogger, logInfo } = require('./logger');
     const { initializeDatabase, closeDatabase } = require('./database');
+    const { loadConfig } = require('./config');
     const { registerIpcHandlers } = require('./ipc-handlers');
+    const { clearAllExports } = require('./file-access');
+    const { invalidateAllSessions } = require('./inventory-auth');
 
-    // Initialize logger first
+    // 1. Initialize logger and validate startup configuration
     initializeLogger();
+    loadConfig();
     logInfo('Application starting');
 
-    // Initialize database
-    initializeDatabase();
+    // 2. Deny all browser permissions by default
+    session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => {
+      callback(false);
+    });
+    session.defaultSession.setPermissionCheckHandler(() => false);
 
-    // Register IPC handlers
+    // 3. Register production custom protocol OR dev-only CSP response headers
+    if (!IS_DEV) {
+      protocol.handle('app', (request) => createProtocolResponse(request.url, RENDERER_DIST_DIR));
+    } else {
+      session.defaultSession.webRequest.onHeadersReceived(
+        { urls: ['http://localhost:5173/*'] },
+        (details, callback) => {
+          callback({
+            responseHeaders: {
+              ...details.responseHeaders,
+              'Content-Security-Policy': [getCspHeader(true)],
+              'X-Content-Type-Options': ['nosniff']
+            }
+          });
+        }
+      );
+    }
+
+    // 4. Complete database initialization & verified migrations BEFORE registering IPC handlers
+    await initializeDatabase();
+
+    // 5. Register hardened IPC handlers
     registerIpcHandlers();
 
-    // Create main window
+    // 6. Create sandboxed main window
     createWindow();
 
-    app.on('activate', function () {
+    app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
     });
 
-    // Move close handler here so closeDatabase is in scope
-    app.on('window-all-closed', function () {
+    app.on('will-quit', () => {
+      invalidateAllSessions();
+      clearAllExports();
       closeDatabase();
       logInfo('Application closing');
+    });
+
+    app.on('window-all-closed', () => {
       if (process.platform !== 'darwin') app.quit();
     });
   } catch (error) {
@@ -108,7 +180,6 @@ app.whenReady().then(() => {
   }
 });
 
-// Handle uncaught exceptions — use deferred require since logger isn't loaded at module scope
 process.on('uncaughtException', (error) => {
   try {
     const { logError } = require('./logger');
@@ -119,10 +190,10 @@ process.on('uncaughtException', (error) => {
   console.error('Uncaught exception:', error);
 });
 
-process.on('unhandledRejection', (reason, promise) => {
+process.on('unhandledRejection', (reason) => {
   try {
     const { logError } = require('./logger');
-    logError('Unhandled rejection', { reason: reason?.toString(), promise: promise?.toString() });
+    logError('Unhandled rejection', { reason: String(reason ?? '') });
   } catch {
     /* logger not yet initialized */
   }
