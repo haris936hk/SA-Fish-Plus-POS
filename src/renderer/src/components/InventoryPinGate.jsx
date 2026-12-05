@@ -1,6 +1,6 @@
 // Main-process-backed Inventory PIN Gate, Setup, Recovery, Change PIN, and Unlock Modal UI.
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Alert,
   Box,
@@ -36,6 +36,8 @@ export function InventoryPinGate({ onAuthorized, compact = false }) {
   const [recoverySavedAck, setRecoverySavedAck] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
+  const onAuthorizedRef = useRef(onAuthorized);
+  onAuthorizedRef.current = onAuthorized;
 
   const refreshStatus = useCallback(async () => {
     setLoading(true);
@@ -44,7 +46,7 @@ export function InventoryPinGate({ onAuthorized, compact = false }) {
       if (res?.success && res.data) {
         setStatus(res.data);
         if (res.data.authorized) {
-          onAuthorized();
+          onAuthorizedRef.current();
           return;
         }
         setMode(res.data.configured ? 'verify' : 'setup');
@@ -54,7 +56,7 @@ export function InventoryPinGate({ onAuthorized, compact = false }) {
     } finally {
       setLoading(false);
     }
-  }, [electron, onAuthorized, t]);
+  }, [electron, t]);
 
   useEffect(() => {
     void refreshStatus();

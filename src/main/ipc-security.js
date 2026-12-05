@@ -8,22 +8,22 @@ const DEV_ORIGIN = 'http://localhost:5173';
 const PROD_ORIGIN = 'app://safish';
 
 let trustedWebContentsId = null;
-let trustedMainFrame = null;
+let trustedWebContents = null;
 let maintenanceModeChecker = () => false;
 
 function setTrustedMainWindow(browserWindow) {
   if (!browserWindow || browserWindow.isDestroyed()) {
     trustedWebContentsId = null;
-    trustedMainFrame = null;
+    trustedWebContents = null;
     return;
   }
+  trustedWebContents = browserWindow.webContents;
   trustedWebContentsId = browserWindow.webContents.id;
-  trustedMainFrame = browserWindow.webContents.mainFrame;
 }
 
 function clearTrustedMainWindow() {
   trustedWebContentsId = null;
-  trustedMainFrame = null;
+  trustedWebContents = null;
 }
 
 function setDatabaseMaintenanceChecker(fn) {
@@ -68,8 +68,12 @@ function verifyIpcSender(event, options = {}) {
     });
   }
 
-  // Reject subframes: senderFrame must be the main frame
-  if (trustedMainFrame && senderFrame !== trustedMainFrame) {
+  // Reject subframes: compare against live webContents.mainFrame (handles cross-origin loadURL frame swap)
+  const liveMainFrame =
+    trustedWebContents && typeof trustedWebContents === 'object'
+      ? trustedWebContents.mainFrame
+      : null;
+  if (liveMainFrame && senderFrame !== liveMainFrame) {
     logWarning('Rejected IPC call from non-main subframe', { senderId });
     return createFailure(ERROR_CODES.UNAUTHORIZED_SENDER, {
       category: ERROR_CATEGORIES.SECURITY

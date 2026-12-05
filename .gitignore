@@ -10,4 +10,5 @@ Thumbs.db
 .agents/
 inventory-auth.json
 *.bak
+*.bak-*
 *.tmp

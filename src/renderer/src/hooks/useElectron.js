@@ -1,15 +1,12 @@
 // Custom hook for Electron IPC communication
-// Synchronized 1:1 with src/main/preload.js
+// Synchronized 1:1 with src/main/preload.js and referentially stable across renders.
 
-export function useElectron() {
-  const api = window.electron;
+let cachedApiRef = null;
+let cachedWrappedApi = null;
+let cachedMockApi = null;
 
-  if (!api) {
-    console.warn('Electron API not available. Running in browser mode.');
-    return getMockApi();
-  }
-
-  return {
+function buildWrappedApi(api) {
+  return Object.freeze({
     // Config
     getConfig: api.getConfig,
     updateConfig: api.updateConfig,
@@ -64,7 +61,25 @@ export function useElectron() {
 
     // Utility
     openFile: api.openFile
-  };
+  });
+}
+
+export function useElectron() {
+  const api = typeof window !== 'undefined' ? window.electron : undefined;
+
+  if (!api) {
+    if (!cachedMockApi) {
+      console.warn('Electron API not available. Running in browser mode.');
+      cachedMockApi = getMockApi();
+    }
+    return cachedMockApi;
+  }
+
+  if (api !== cachedApiRef) {
+    cachedApiRef = api;
+    cachedWrappedApi = buildWrappedApi(api);
+  }
+  return cachedWrappedApi;
 }
 
 function getMockApi() {
@@ -72,7 +87,7 @@ function getMockApi() {
   const mockError = (error) =>
     Promise.resolve({ success: false, error, code: 'INTERNAL.ERROR', category: 'internal' });
 
-  return {
+  return Object.freeze({
     getConfig: () => mockResponse({}),
     updateConfig: () => mockError('Not available in browser mode'),
     getInventoryAuthStatus: () =>
@@ -138,7 +153,7 @@ function getMockApi() {
     getSalesTrends: () =>
       mockResponse({ currentPeriod: {}, previousPeriod: {}, dailyTrends: [], topProducts: [] }),
     openFile: () => mockError('Not available in browser mode')
-  };
+  });
 }
 
 export default useElectron;

@@ -101,6 +101,17 @@ describe('Electron security boundaries, custom protocol, CSP & sandboxed preload
       ERROR_CODES.UNAUTHORIZED_SENDER
     );
 
+    // Cross-origin navigation replaces webContents.mainFrame -> live comparison accepts new mainFrame
+    const navWebContents = { id: 7, mainFrame: { url: 'about:blank', parent: null } };
+    setTrustedMainWindow({ isDestroyed: () => false, webContents: navWebContents });
+    const loadedMainFrame = { url: 'app://safish/index.html', parent: null };
+    navWebContents.mainFrame = loadedMainFrame;
+    assert.equal(
+      verifyIpcSender({ sender: { id: 7 }, senderFrame: loadedMainFrame }, { isDev: false })
+        .success,
+      true
+    );
+
     // file:// URL rejected
     const fileFrame = { url: 'file:///index.html', parent: null };
     assert.equal(
