@@ -270,13 +270,13 @@ db.transaction(() => {
 
     // 4 to 6 invoices per historical day
     const dayOfWeek = curDate.getUTCDay();
-    const invoicesCount = (dayOfWeek === 0 || dayOfWeek === 6 || dayOfWeek === 5) ? 6 : 4; // Weekends/Fridays busier
+    const invoicesCount = dayOfWeek === 0 || dayOfWeek === 6 || dayOfWeek === 5 ? 6 : 4; // Weekends/Fridays busier
 
     for (let inv = 1; inv <= invoicesCount; inv++) {
       const invNum = `INV-${datePrefix}-${String(inv).padStart(4, '0')}`;
       const hour = 9 + Math.floor((inv * 8) / invoicesCount);
-      const minute = ((inv * 23) % 60);
-      const second = ((inv * 37) % 60);
+      const minute = (inv * 23) % 60;
+      const second = (inv * 37) % 60;
       const createdAt = `${dateStr} ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:${String(second).padStart(2, '0')}`;
 
       // Pick 1 to 3 items
@@ -286,7 +286,7 @@ db.transaction(() => {
       let totalProfit = 0;
 
       for (let it = 0; it < itemCount; it++) {
-        const fishIndex = ((inv * 7 + it * 5 + dd) % fishData.length);
+        const fishIndex = (inv * 7 + it * 5 + dd) % fishData.length;
         const fish = fishData[fishIndex];
         const fishId = fishIndex + 1;
         const unitPrice = getSellingPrice(fish.purchase_price);
@@ -308,9 +308,9 @@ db.transaction(() => {
         totalProfit += itemProfit;
       }
 
-      const hasDiscount = (inv % 6 === 0);
+      const hasDiscount = inv % 6 === 0;
       const discount = hasDiscount ? (totalAmount > 3000 ? 100 : 50) : 0;
-      const isOnline = (inv % 4 === 0) ? 1 : 0;
+      const isOnline = inv % 4 === 0 ? 1 : 0;
 
       const invResult = insertInvoice.run({
         invoice_number: invNum,
@@ -342,21 +342,93 @@ db.transaction(() => {
   const todayDatePrefix = '20261023';
 
   const todayTransactions = [
-    { time: '04:15:22', items: [{ idx: 0, qty: 3.5 }, { idx: 1, qty: 2.0 }], online: 0, disc: 50 }, // Rohu, Thela
+    {
+      time: '04:15:22',
+      items: [
+        { idx: 0, qty: 3.5 },
+        { idx: 1, qty: 2.0 }
+      ],
+      online: 0,
+      disc: 50
+    }, // Rohu, Thela
     { time: '04:45:10', items: [{ idx: 4, qty: 2.2 }], online: 1, disc: 0 }, // Singhara
-    { time: '05:20:45', items: [{ idx: 11, qty: 4.0 }, { idx: 0, qty: 2.5 }], online: 0, disc: 0 }, // Tilapia, Rohu
+    {
+      time: '05:20:45',
+      items: [
+        { idx: 11, qty: 4.0 },
+        { idx: 0, qty: 2.5 }
+      ],
+      online: 0,
+      disc: 0
+    }, // Tilapia, Rohu
     { time: '05:55:30', items: [{ idx: 6, qty: 3.0 }], online: 0, disc: 100 }, // Surmai
-    { time: '06:30:15', items: [{ idx: 2, qty: 3.2 }, { idx: 3, qty: 2.8 }], online: 0, disc: 0 }, // Gulfam, Mori
-    { time: '07:10:00', items: [{ idx: 8, qty: 2.0 }, { idx: 16, qty: 1.5 }], online: 1, disc: 100 }, // Pomfret, Jhinga
+    {
+      time: '06:30:15',
+      items: [
+        { idx: 2, qty: 3.2 },
+        { idx: 3, qty: 2.8 }
+      ],
+      online: 0,
+      disc: 0
+    }, // Gulfam, Mori
+    {
+      time: '07:10:00',
+      items: [
+        { idx: 8, qty: 2.0 },
+        { idx: 16, qty: 1.5 }
+      ],
+      online: 1,
+      disc: 100
+    }, // Pomfret, Jhinga
     { time: '07:45:50', items: [{ idx: 5, qty: 2.5 }], online: 0, disc: 0 }, // Sole
-    { time: '08:20:12', items: [{ idx: 0, qty: 4.0 }, { idx: 12, qty: 3.0 }], online: 0, disc: 50 }, // Rohu, Grass Carp
+    {
+      time: '08:20:12',
+      items: [
+        { idx: 0, qty: 4.0 },
+        { idx: 12, qty: 3.0 }
+      ],
+      online: 0,
+      disc: 50
+    }, // Rohu, Grass Carp
     { time: '09:05:40', items: [{ idx: 7, qty: 2.5 }], online: 1, disc: 0 }, // Mushka
-    { time: '09:40:25', items: [{ idx: 1, qty: 3.0 }, { idx: 13, qty: 3.5 }], online: 0, disc: 0 }, // Thela, Silver Carp
+    {
+      time: '09:40:25',
+      items: [
+        { idx: 1, qty: 3.0 },
+        { idx: 13, qty: 3.5 }
+      ],
+      online: 0,
+      disc: 0
+    }, // Thela, Silver Carp
     { time: '10:15:33', items: [{ idx: 9, qty: 2.2 }], online: 0, disc: 50 }, // Heera
-    { time: '10:55:18', items: [{ idx: 4, qty: 3.0 }, { idx: 0, qty: 2.0 }], online: 0, disc: 100 }, // Singhara, Rohu
+    {
+      time: '10:55:18',
+      items: [
+        { idx: 4, qty: 3.0 },
+        { idx: 0, qty: 2.0 }
+      ],
+      online: 0,
+      disc: 100
+    }, // Singhara, Rohu
     { time: '11:30:45', items: [{ idx: 15, qty: 4.0 }], online: 1, disc: 0 }, // Bhangra
-    { time: '12:05:20', items: [{ idx: 14, qty: 3.0 }, { idx: 11, qty: 2.5 }], online: 0, disc: 0 }, // Khagga, Tilapia
-    { time: '12:35:10', items: [{ idx: 6, qty: 2.5 }, { idx: 8, qty: 1.5 }], online: 0, disc: 150 }, // Surmai, Pomfret
+    {
+      time: '12:05:20',
+      items: [
+        { idx: 14, qty: 3.0 },
+        { idx: 11, qty: 2.5 }
+      ],
+      online: 0,
+      disc: 0
+    }, // Khagga, Tilapia
+    {
+      time: '12:35:10',
+      items: [
+        { idx: 6, qty: 2.5 },
+        { idx: 8, qty: 1.5 }
+      ],
+      online: 0,
+      disc: 150
+    }, // Surmai, Pomfret
     { time: '12:50:00', items: [{ idx: 0, qty: 5.0 }], online: 0, disc: 0 } // Rohu (latest)
   ];
 
@@ -411,7 +483,9 @@ db.transaction(() => {
   });
 })();
 
-console.log(`Created ${totalInvoicesCreated} invoices with ${totalSaleItemsCreated} individual sales items.`);
+console.log(
+  `Created ${totalInvoicesCreated} invoices with ${totalSaleItemsCreated} individual sales items.`
+);
 
 // 6. Insert Activity Log Feed
 const insertActivity = db.prepare(`
@@ -423,35 +497,50 @@ const activities = [
   // Today's activities
   {
     action: 'SALE',
-    description: JSON.stringify({ key: 'activity.saleInvoice', params: { num: 'INV-20261023-0016', count: 1 } }),
+    description: JSON.stringify({
+      key: 'activity.saleInvoice',
+      params: { num: 'INV-20261023-0016', count: 1 }
+    }),
     entity_type: 'invoice',
     entity_id: 16,
     created_at: '2026-10-23 12:50:00'
   },
   {
     action: 'SALE',
-    description: JSON.stringify({ key: 'activity.saleInvoice', params: { num: 'INV-20261023-0015', count: 2 } }),
+    description: JSON.stringify({
+      key: 'activity.saleInvoice',
+      params: { num: 'INV-20261023-0015', count: 2 }
+    }),
     entity_type: 'invoice',
     entity_id: 15,
     created_at: '2026-10-23 12:35:10'
   },
   {
     action: 'RESTOCK',
-    description: JSON.stringify({ key: 'activity.restockLog', params: { quantity: 50, name: 'Thela (تھیلا)', price: 500 } }),
+    description: JSON.stringify({
+      key: 'activity.restockLog',
+      params: { quantity: 50, name: 'Thela (تھیلا)', price: 500 }
+    }),
     entity_type: 'fish',
     entity_id: 2,
     created_at: '2026-10-23 06:15:00'
   },
   {
     action: 'SALE',
-    description: JSON.stringify({ key: 'activity.saleInvoice', params: { num: 'INV-20261023-0011', count: 1 } }),
+    description: JSON.stringify({
+      key: 'activity.saleInvoice',
+      params: { num: 'INV-20261023-0011', count: 1 }
+    }),
     entity_type: 'invoice',
     entity_id: 11,
     created_at: '2026-10-23 10:15:33'
   },
   {
     action: 'SALE',
-    description: JSON.stringify({ key: 'activity.saleInvoice', params: { num: 'INV-20261023-0008', count: 2 } }),
+    description: JSON.stringify({
+      key: 'activity.saleInvoice',
+      params: { num: 'INV-20261023-0008', count: 2 }
+    }),
     entity_type: 'invoice',
     entity_id: 8,
     created_at: '2026-10-23 08:20:12'
@@ -459,49 +548,70 @@ const activities = [
   // Yesterday and recent days
   {
     action: 'RESTOCK',
-    description: JSON.stringify({ key: 'activity.restockLog', params: { quantity: 65, name: 'Rohu (روہو)', price: 550 } }),
+    description: JSON.stringify({
+      key: 'activity.restockLog',
+      params: { quantity: 65, name: 'Rohu (روہو)', price: 550 }
+    }),
     entity_type: 'fish',
     entity_id: 1,
     created_at: '2026-10-22 07:30:00'
   },
   {
     action: 'UPDATE_FISH',
-    description: JSON.stringify({ key: 'activity.updateFish', params: { name: 'Pomfret (پاپلیٹ)' } }),
+    description: JSON.stringify({
+      key: 'activity.updateFish',
+      params: { name: 'Pomfret (پاپلیٹ)' }
+    }),
     entity_type: 'fish',
     entity_id: 9,
     created_at: '2026-10-22 14:10:00'
   },
   {
     action: 'RESTOCK',
-    description: JSON.stringify({ key: 'activity.restockLog', params: { quantity: 40, name: 'Gulfam (گلفام)', price: 480 } }),
+    description: JSON.stringify({
+      key: 'activity.restockLog',
+      params: { quantity: 40, name: 'Gulfam (گلفام)', price: 480 }
+    }),
     entity_type: 'fish',
     entity_id: 3,
     created_at: '2026-10-21 08:00:00'
   },
   {
     action: 'ADD_SUPPLIER',
-    description: JSON.stringify({ key: 'activity.addSupplier', params: { name: 'Khan & Brothers Fish Center' } }),
+    description: JSON.stringify({
+      key: 'activity.addSupplier',
+      params: { name: 'Khan & Brothers Fish Center' }
+    }),
     entity_type: 'supplier',
     entity_id: 7,
     created_at: '2026-10-20 11:20:00'
   },
   {
     action: 'RESTOCK',
-    description: JSON.stringify({ key: 'activity.restockLog', params: { quantity: 20, name: 'Surmai (سرمئی)', price: 1600 } }),
+    description: JSON.stringify({
+      key: 'activity.restockLog',
+      params: { quantity: 20, name: 'Surmai (سرمئی)', price: 1600 }
+    }),
     entity_type: 'fish',
     entity_id: 7,
     created_at: '2026-10-19 09:15:00'
   },
   {
     action: 'EXPORT',
-    description: JSON.stringify({ key: 'activity.exportReport', params: { type: 'Sales', fileName: 'sales-report-oct.csv' } }),
+    description: JSON.stringify({
+      key: 'activity.exportReport',
+      params: { type: 'Sales', fileName: 'sales-report-oct.csv' }
+    }),
     entity_type: 'report',
     entity_id: 0,
     created_at: '2026-10-18 17:00:00'
   },
   {
     action: 'ADD_FISH',
-    description: JSON.stringify({ key: 'activity.addFish', params: { name: 'Salmon / Rawas (سامن)' } }),
+    description: JSON.stringify({
+      key: 'activity.addFish',
+      params: { name: 'Salmon / Rawas (سامن)' }
+    }),
     entity_type: 'fish',
     entity_id: 20,
     created_at: '2026-10-15 10:00:00'
@@ -517,7 +627,9 @@ db.transaction(() => {
 console.log(`Inserted ${activities.length} activity feed entries.`);
 
 // 7. Verify FIFO consistency
-const mismatches = db.prepare(`
+const mismatches = db
+  .prepare(
+    `
   SELECT 
     f.id, 
     f.name, 
@@ -527,17 +639,23 @@ const mismatches = db.prepare(`
   LEFT JOIN restock_history rh ON f.id = rh.fish_id
   GROUP BY f.id
   HAVING ABS(fish_qty - batch_qty) > 0.001
-`).all();
+`
+  )
+  .all();
 
 if (mismatches.length > 0) {
   console.error('FIFO Mismatch detected:', mismatches);
   process.exit(1);
 } else {
-  console.log('FIFO Invariant Verified: All active batch quantities match fish inventory quantities exactly!');
+  console.log(
+    'FIFO Invariant Verified: All active batch quantities match fish inventory quantities exactly!'
+  );
 }
 
 // 8. Output summary statistics
-const invStats = db.prepare(`
+const invStats = db
+  .prepare(
+    `
   SELECT 
     (SELECT COUNT(*) FROM fish_inventory) as total_fish,
     (SELECT ROUND(SUM(quantity), 1) FROM fish_inventory) as total_stock_kg,
@@ -549,7 +667,9 @@ const invStats = db.prepare(`
     (SELECT ROUND(SUM(total_profit), 0) FROM invoices) as lifetime_profit,
     (SELECT ROUND(SUM(total_amount), 0) FROM invoices WHERE date(created_at) = '2026-10-23') as today_revenue,
     (SELECT COUNT(*) FROM invoices WHERE date(created_at) = '2026-10-23') as today_txns
-`).get();
+`
+  )
+  .get();
 
 console.log('\n--- Seeding Summary ---');
 console.log('Total Fish Species:', invStats.total_fish);
