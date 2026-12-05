@@ -8,3 +8,6 @@ build/
 .DS_Store
 Thumbs.db
 .agents/
+inventory-auth.json
+*.bak
+*.tmp

@@ -1,88 +1,62 @@
-// Configuration module for SA Fish Plus
-// Implements FR-8.1 to FR-8.6
-// Note: Using simple JSON file storage instead of electron-store due to ESM compatibility issues
+// Schema-validated, atomic configuration module for SA Fish Plus
+// Implements FR-8.1 to FR-8.6 with corrupt-file preservation and editable vs system-managed split
 
 const fs = require('fs');
 const path = require('path');
-const { app } = require('electron');
-
-const DEFAULT_CONFIG = {
-  shop: {
-    name: 'SA FISH PLUS',
-    address: 'Shop No. W-644 Gunj Mandi Rawalpindi',
-    phone: '+92-3008501724, 051-5534607',
-    accountNumber: '03437701724',
-    paymentMethods: [
-      { service: 'Easypaisa', name: 'Sheikh Asif' },
-      { service: 'Jazzcash', name: 'Fish Plus' }
-    ]
-  },
-  validation: {
-    minPrice: 0.01,
-    maxPrice: 100000,
-    minQuantity: 0.01,
-    maxQuantity: 10000,
-    maxNameLength: 50
-  },
-  stock: {
-    warningThreshold: 10,
-    criticalThreshold: 5
-  },
-  receiptPrinter: {
-    deviceName: '',
-    paperWidth: 80,
-    printableWidth: 70
-  },
-  window: {
-    defaultWidth: 1920,
-    defaultHeight: 1080,
-    minWidth: 1280,
-    minHeight: 720
-  },
-  unitTypes: ['kg', 'piece', 'dozen', 'gram'],
-  backup: {
-    intervalDays: 7,
-    lastBackup: null
-  },
-  salesRetention: {
-    days: 90
-  },
-  dateFormat: 'YYYY-MM-DD'
-};
+const { logWarning, logError } = require('./logger');
+const {
+  DEFAULT_CONFIG,
+  cloneConfig,
+  getPublicConfigSubset,
+  validateStartupConfig,
+  validateConfigPatch,
+  ERROR_CODES,
+  ERROR_CATEGORIES,
+  createFailure
+} = require('../shared/validation/index.mjs');
 
 let config = null;
 let configPath = null;
+let startupWarning = null;
 
 function getConfigPath() {
   if (!configPath) {
-    configPath =
-      process.env.NODE_ENV === 'development'
-        ? path.join(__dirname, '../../config.json')
-        : path.join(app.getPath('userData'), 'config.json');
+    if (process.env.NODE_ENV === 'development') {
+      configPath = path.join(__dirname, '../../config.json');
+    } else {
+      const { app } = require('electron');
+      configPath = path.join(app.getPath('userData'), 'config.json');
+    }
   }
   return configPath;
 }
 
-function loadConfig() {
+function preserveCorruptConfigFile(filePath, reason) {
   try {
-    const filePath = getConfigPath();
-    if (fs.existsSync(filePath)) {
-      const data = fs.readFileSync(filePath, 'utf8');
-      config = { ...DEFAULT_CONFIG, ...JSON.parse(data) };
-    } else {
-      config = { ...DEFAULT_CONFIG };
-      saveConfig();
-    }
-  } catch (error) {
-    console.error('Failed to load config:', error);
-    config = { ...DEFAULT_CONFIG };
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const backupPath = `${filePath}.corrupt-${stamp}.bak`;
+    fs.copyFileSync(filePath, backupPath);
+    logWarning('Preserved malformed config.json for diagnostics; using safe defaults in memory', {
+      reason,
+      backupFile: path.basename(backupPath)
+    });
+    startupWarning = {
+      code: ERROR_CODES.CONFIG_INVALID,
+      backupFile: path.basename(backupPath)
+    };
+  } catch (copyError) {
+    logError('Failed to preserve corrupt config file', copyError);
+    startupWarning = { code: ERROR_CODES.CONFIG_INVALID };
   }
-  return config;
 }
 
 function saveConfig(value = config) {
   const filePath = getConfigPath();
-  const temporaryPath = `${filePath}.${process.pid}.tmp`;
+  const dir = path.dirname(filePath);
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  const temporaryPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
   try {
     fs.writeFileSync(temporaryPath, JSON.stringify(value, null, 2), 'utf8');
     fs.renameSync(temporaryPath, filePath);
@@ -90,24 +64,100 @@ function saveConfig(value = config) {
     try {
       fs.rmSync(temporaryPath, { force: true });
     } catch {
-      // Keep the original write error for the caller.
+      // Keep original write error for caller
     }
     throw error;
   }
+}
+
+function loadConfig() {
+  startupWarning = null;
+  const filePath = getConfigPath();
+  if (!fs.existsSync(filePath)) {
+    config = cloneConfig(DEFAULT_CONFIG);
+    try {
+      saveConfig(config);
+    } catch (err) {
+      logError('Failed to write initial default config', err);
+    }
+    return config;
+  }
+
+  let parsed;
+  try {
+    const raw = fs.readFileSync(filePath, 'utf8');
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    logError('Failed to parse config.json', error);
+    preserveCorruptConfigFile(filePath, 'json_parse_error');
+    config = cloneConfig(DEFAULT_CONFIG);
+    return config;
+  }
+
+  const validated = validateStartupConfig(parsed);
+  if (!validated.success) {
+    logWarning('config.json failed schema validation on startup', {
+      code: validated.code,
+      fieldErrors: validated.fieldErrors
+    });
+    preserveCorruptConfigFile(filePath, validated.code);
+    config = cloneConfig(DEFAULT_CONFIG);
+    return config;
+  }
+
+  config = validated.data;
+  return config;
 }
 
 function getConfig() {
   if (!config) {
     loadConfig();
   }
-  return config;
+  return cloneConfig(config);
 }
 
-function updateConfig(newConfig) {
-  const nextConfig = { ...getConfig(), ...newConfig };
-  saveConfig(nextConfig);
-  config = nextConfig;
-  return config;
+function getPublicConfig() {
+  return getPublicConfigSubset(getConfig());
+}
+
+/**
+ * Validates and atomically persists a partial config update.
+ * Preserves the last known valid configuration if validation or disk write fails.
+ * @returns {{ success: true, data: Object } | { success: false, error: string, code: string, category: string, fieldErrors?: Object }}
+ */
+function updateConfigSafe(patch, options = {}) {
+  const { rendererEditableOnly = false } = options;
+  const current = getConfig();
+  const validated = validateConfigPatch(current, patch, { rendererEditableOnly });
+  if (!validated.success) {
+    return validated;
+  }
+
+  try {
+    saveConfig(validated.data);
+    config = validated.data;
+    return {
+      success: true,
+      data: rendererEditableOnly ? getPublicConfigSubset(config) : cloneConfig(config)
+    };
+  } catch (error) {
+    logError('Failed to persist configuration update', error);
+    return createFailure(ERROR_CODES.CONFIG_SAVE_FAILED, {
+      category: ERROR_CATEGORIES.CONFIG
+    });
+  }
+}
+
+// Backward-compatible throwing helper for internal callers
+function updateConfig(patch, options = {}) {
+  const res = updateConfigSafe(patch, options);
+  if (!res.success) {
+    const err = new Error(res.error);
+    err.code = res.code;
+    err.validationFailure = res;
+    throw err;
+  }
+  return res.data;
 }
 
 function getValidationConfig() {
@@ -126,12 +176,26 @@ function getUnitTypes() {
   return getConfig().unitTypes;
 }
 
+function getStartupWarning() {
+  return startupWarning;
+}
+
+function _setConfigPathForTesting(customPath) {
+  configPath = customPath;
+  config = null;
+  startupWarning = null;
+}
+
 module.exports = {
   getConfig,
+  getPublicConfig,
   updateConfig,
+  updateConfigSafe,
   getValidationConfig,
   getStockThresholds,
   getWindowConfig,
   getUnitTypes,
-  loadConfig
+  getStartupWarning,
+  loadConfig,
+  _setConfigPathForTesting
 };
