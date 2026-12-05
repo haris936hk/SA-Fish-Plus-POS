@@ -23,9 +23,13 @@ function collectTestFiles(dir) {
 
 const args = process.argv.slice(2);
 const wantCoverage = args.includes('--coverage');
+const unitOnly = args.includes('--unit');
 const filterArgs = args.filter((a) => !a.startsWith('--'));
 
 let testFiles = collectTestFiles(testsDir);
+if (unitOnly) {
+  testFiles = testFiles.filter((file) => !path.basename(file).includes('integration'));
+}
 if (filterArgs.length > 0) {
   testFiles = testFiles.filter((file) =>
     filterArgs.some((pattern) => path.basename(file).includes(pattern) || file.includes(pattern))

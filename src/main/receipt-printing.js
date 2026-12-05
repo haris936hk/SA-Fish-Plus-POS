@@ -1,12 +1,19 @@
 const { app, BrowserWindow, dialog, ipcMain } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { getConfig, updateConfig } = require('./config');
+const { getConfig, updateConfigSafe } = require('./config');
 const { getDb } = require('./database');
 const { logError, logInfo } = require('./logger');
 const { generateReceiptHtml } = require('./receipt-template');
+const { registerExportedFile } = require('./file-access');
+const { registerSecureHandle } = require('./ipc-security');
+const {
+  DEFAULT_PRINTABLE_WIDTH,
+  ERROR_CATEGORIES,
+  validatePositiveId,
+  validateReceiptPrinterSettings
+} = require('../shared/validation/index.mjs');
 
-const DEFAULT_PRINTABLE_WIDTH = { 58: 48, 80: 70 };
 const printingInvoices = new Set();
 
 function validWidth(width, paperWidth) {
@@ -27,20 +34,33 @@ function getReceiptPrinter() {
 }
 
 function readReceipt(invoiceId) {
-  if (!Number.isSafeInteger(invoiceId) || invoiceId <= 0) return null;
+  const idRes = validatePositiveId(invoiceId, { field: 'Invoice ID' });
+  if (!idRes.ok) return null;
 
   const db = getDb();
-  const invoice = db.prepare('SELECT * FROM invoices WHERE id = ?').get(invoiceId);
+  const invoice = db.prepare('SELECT * FROM invoices WHERE id = ?').get(idRes.value);
   if (!invoice) return null;
 
-  const items = db.prepare('SELECT * FROM sales WHERE invoice_id = ? ORDER BY id').all(invoiceId);
+  const items = db.prepare('SELECT * FROM sales WHERE invoice_id = ? ORDER BY id').all(idRes.value);
   return items.length ? { invoice, items } : null;
 }
 
 async function withReceiptPage(receipt, settings, output) {
-  const window = new BrowserWindow({
+  const win = new BrowserWindow({
     show: false,
-    webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true }
+    webPreferences: {
+      sandbox: true,
+      nodeIntegration: false,
+      contextIsolation: true,
+      webSecurity: true,
+      allowRunningInsecureContent: false
+    }
+  });
+
+  // Hidden receipt window cannot navigate away or open popups
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (event) => {
+    event.preventDefault();
   });
 
   try {
@@ -50,21 +70,21 @@ async function withReceiptPage(receipt, settings, output) {
       getConfig().shop || {},
       settings
     );
-    await window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+    await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
 
-    const heightPx = await window.webContents.executeJavaScript(`
+    const heightPx = await win.webContents.executeJavaScript(`
       document.fonts.ready.then(() => document.querySelector('.receipt').getBoundingClientRect().height)
     `);
-    // Round up to whole millimeters and allow for Chromium's print-unit rounding.
-    const heightMm = Math.ceil((heightPx * 25.4) / 96) + 1;
+    const safeHeightPx = Number.isFinite(heightPx) && heightPx > 0 ? heightPx : 200;
+    const heightMm = Math.ceil((safeHeightPx * 25.4) / 96) + 1;
     const size = { width: settings.paperWidth * 1000, height: heightMm * 1000 };
-    await window.webContents.insertCSS(
+    await win.webContents.insertCSS(
       `@page { size: ${settings.paperWidth}mm ${heightMm}mm; margin: 0; }`
     );
 
-    return await output(window.webContents, size);
+    return await output(win.webContents, size);
   } finally {
-    if (!window.isDestroyed()) window.destroy();
+    if (!win.isDestroyed()) win.destroy();
   }
 }
 
@@ -72,7 +92,16 @@ async function sendToPrinter(contents, deviceName, pageSize) {
   let timeout;
   try {
     return await new Promise((resolve) => {
-      timeout = setTimeout(() => resolve({ success: false, code: 'printStatusUnknown' }), 30000);
+      timeout = setTimeout(
+        () =>
+          resolve({
+            success: false,
+            code: 'printStatusUnknown',
+            category: ERROR_CATEGORIES.RECEIPT,
+            error: 'The printer did not respond.'
+          }),
+        30000
+      );
       contents.print(
         {
           silent: true,
@@ -87,7 +116,13 @@ async function sendToPrinter(contents, deviceName, pageSize) {
           if (success) {
             resolve({ success: true });
           } else {
-            resolve({ success: false, code: 'printFailed', error: reason });
+            logError('Printer driver reported failure', { reason });
+            resolve({
+              success: false,
+              code: 'printFailed',
+              category: ERROR_CATEGORIES.RECEIPT,
+              error: 'The receipt could not be sent to the printer.'
+            });
           }
         }
       );
@@ -97,113 +132,172 @@ async function sendToPrinter(contents, deviceName, pageSize) {
   }
 }
 
-function registerReceiptHandlers() {
-  ipcMain.handle('get-receipt-printers', async ({ sender }) => {
-    try {
-      const printers = await sender.getPrintersAsync();
-      return {
-        success: true,
-        data: {
-          settings: getReceiptPrinter(),
-          paperSizes: Object.entries(DEFAULT_PRINTABLE_WIDTH).map(([width, printableWidth]) => ({
-            paperWidth: Number(width),
-            printableWidth
-          })),
-          printers: printers.map(({ name, displayName }) => ({
-            name,
-            displayName: displayName || name
-          }))
+function receiptFailure(code, error) {
+  return {
+    success: false,
+    code,
+    category: ERROR_CATEGORIES.RECEIPT,
+    error
+  };
+}
+
+function registerReceiptHandlers(deps = {}) {
+  const targetIpc = deps.ipcMain || ipcMain;
+  const verifySender = deps.verifySender !== false;
+
+  registerSecureHandle(
+    targetIpc,
+    'get-receipt-printers',
+    { requireAuth: false, verifySender },
+    async ({ sender }) => {
+      try {
+        const printers = await sender.getPrintersAsync();
+        return {
+          success: true,
+          data: {
+            settings: getReceiptPrinter(),
+            paperSizes: Object.entries(DEFAULT_PRINTABLE_WIDTH).map(([width, printableWidth]) => ({
+              paperWidth: Number(width),
+              printableWidth
+            })),
+            printers: printers.map(({ name, displayName }) => ({
+              name,
+              displayName: displayName || name
+            }))
+          }
+        };
+      } catch (error) {
+        logError('Failed to list receipt printers', error);
+        return receiptFailure('printerListFailed', 'Could not list installed printers.');
+      }
+    }
+  );
+
+  registerSecureHandle(
+    targetIpc,
+    'save-receipt-printer',
+    { requireAuth: false, verifySender },
+    async ({ sender }, settings) => {
+      try {
+        const validated = validateReceiptPrinterSettings(settings);
+        if (!validated.success) {
+          return receiptFailure('invalidSettings', 'Check the selected roll and printable width.');
         }
-      };
-    } catch (error) {
-      logError('Failed to list receipt printers', error);
-      return { success: false, code: 'printerListFailed' };
-    }
-  });
 
-  ipcMain.handle('save-receipt-printer', async ({ sender }, settings) => {
-    try {
-      const { deviceName, paperWidth, printableWidth } = settings || {};
-      if (
-        typeof deviceName !== 'string' ||
-        !Object.hasOwn(DEFAULT_PRINTABLE_WIDTH, paperWidth) ||
-        typeof paperWidth !== 'number' ||
-        !validWidth(printableWidth, paperWidth)
-      ) {
-        return { success: false, code: 'invalidSettings' };
+        const { deviceName, paperWidth, printableWidth } = validated.data;
+        if (
+          deviceName &&
+          !(await sender.getPrintersAsync()).some((printer) => printer.name === deviceName)
+        ) {
+          return receiptFailure('printerUnavailable', 'The selected printer is unavailable.');
+        }
+
+        const saveRes = updateConfigSafe(
+          { receiptPrinter: { deviceName, paperWidth, printableWidth } },
+          { rendererEditableOnly: true }
+        );
+        if (!saveRes.success) {
+          return receiptFailure('settingsSaveFailed', 'Could not save the printer settings.');
+        }
+        return { success: true };
+      } catch (error) {
+        logError('Failed to save receipt printer settings', error);
+        return receiptFailure('settingsSaveFailed', 'Could not save the printer settings.');
       }
-      if (
-        deviceName &&
-        !(await sender.getPrintersAsync()).some((printer) => printer.name === deviceName)
-      ) {
-        return { success: false, code: 'printerUnavailable' };
+    }
+  );
+
+  registerSecureHandle(
+    targetIpc,
+    'print-receipt',
+    { requireAuth: false, verifySender },
+    async ({ sender }, invoiceId) => {
+      const idRes = validatePositiveId(invoiceId, { field: 'Invoice ID' });
+      if (!idRes.ok) {
+        return receiptFailure('receiptNotFound', 'The saved receipt could not be found.');
       }
-      updateConfig({ receiptPrinter: { deviceName, paperWidth, printableWidth } });
-      return { success: true };
-    } catch (error) {
-      logError('Failed to save receipt printer settings', error);
-      return { success: false, code: 'settingsSaveFailed' };
-    }
-  });
+      const validId = idRes.value;
 
-  ipcMain.handle('print-receipt', async ({ sender }, invoiceId) => {
-    if (printingInvoices.has(invoiceId)) return { success: false, code: 'alreadyPrinting' };
-    printingInvoices.add(invoiceId);
-    try {
-      const receipt = readReceipt(invoiceId);
-      if (!receipt) return { success: false, code: 'receiptNotFound' };
-
-      const settings = getReceiptPrinter();
-      if (!settings.deviceName) return { success: false, code: 'printerNotSelected' };
-      if (
-        !(await sender.getPrintersAsync()).some((printer) => printer.name === settings.deviceName)
-      ) {
-        return { success: false, code: 'printerUnavailable' };
+      if (printingInvoices.has(validId)) {
+        return receiptFailure('alreadyPrinting', 'A receipt is already being processed.');
       }
+      printingInvoices.add(validId);
+      try {
+        const receipt = readReceipt(validId);
+        if (!receipt) {
+          return receiptFailure('receiptNotFound', 'The saved receipt could not be found.');
+        }
 
-      const result = await withReceiptPage(receipt, settings, (contents, size) =>
-        sendToPrinter(contents, settings.deviceName, size)
-      );
-      if (result.success) logInfo(`Receipt sent to printer: ${receipt.invoice.invoice_number}`);
-      else logError('Receipt print job failed', new Error(result.error || result.code));
-      return result;
-    } catch (error) {
-      logError('Failed to print receipt', error);
-      return { success: false, code: 'printFailed', error: error.message };
-    } finally {
-      printingInvoices.delete(invoiceId);
+        const settings = getReceiptPrinter();
+        if (!settings.deviceName) {
+          return receiptFailure(
+            'printerNotSelected',
+            'Select a printer in Receipt printer settings.'
+          );
+        }
+        if (
+          !(await sender.getPrintersAsync()).some((printer) => printer.name === settings.deviceName)
+        ) {
+          return receiptFailure('printerUnavailable', 'The selected printer is unavailable.');
+        }
+
+        const result = await withReceiptPage(receipt, settings, (contents, size) =>
+          sendToPrinter(contents, settings.deviceName, size)
+        );
+        if (result.success) logInfo(`Receipt sent to printer: ${receipt.invoice.invoice_number}`);
+        else logError('Receipt print job failed', { code: result.code });
+        return result;
+      } catch (error) {
+        logError('Failed to print receipt', error);
+        return receiptFailure('printFailed', 'The receipt could not be sent to the printer.');
+      } finally {
+        printingInvoices.delete(validId);
+      }
     }
-  });
+  );
 
-  ipcMain.handle('save-receipt-pdf', async ({ sender }, invoiceId) => {
-    try {
-      const receipt = readReceipt(invoiceId);
-      if (!receipt) return { success: false, code: 'receiptNotFound' };
+  registerSecureHandle(
+    targetIpc,
+    'save-receipt-pdf',
+    { requireAuth: false, verifySender },
+    async ({ sender }, invoiceId) => {
+      try {
+        const receipt = readReceipt(invoiceId);
+        if (!receipt) {
+          return receiptFailure('receiptNotFound', 'The saved receipt could not be found.');
+        }
 
-      const parent = BrowserWindow.fromWebContents(sender);
-      const fileName = receipt.invoice.invoice_number.replace(/[^a-zA-Z0-9._-]/g, '-');
-      const options = {
-        defaultPath: path.join(app.getPath('documents'), `${fileName}.pdf`),
-        filters: [{ name: 'PDF', extensions: ['pdf'] }]
-      };
-      const choice = parent
-        ? await dialog.showSaveDialog(parent, options)
-        : await dialog.showSaveDialog(options);
-      if (choice.canceled || !choice.filePath) return { success: true, canceled: true };
+        const parent = BrowserWindow.fromWebContents(sender);
+        const fileName = receipt.invoice.invoice_number.replace(/[^a-zA-Z0-9._-]/g, '-');
+        const options = {
+          defaultPath: path.join(app.getPath('documents'), `${fileName}.pdf`),
+          filters: [{ name: 'PDF', extensions: ['pdf'] }]
+        };
+        const choice = parent
+          ? await dialog.showSaveDialog(parent, options)
+          : await dialog.showSaveDialog(options);
+        if (choice.canceled || !choice.filePath) return { success: true, canceled: true };
 
-      const pdf = await withReceiptPage(receipt, getReceiptPrinter(), (contents) =>
-        contents.printToPDF({
-          preferCSSPageSize: true,
-          margins: { top: 0, bottom: 0, left: 0, right: 0 }
-        })
-      );
-      await fs.writeFile(choice.filePath, pdf);
-      return { success: true };
-    } catch (error) {
-      logError('Failed to save receipt PDF', error);
-      return { success: false, code: 'pdfFailed', error: error.message };
+        const pdf = await withReceiptPage(receipt, getReceiptPrinter(), (contents) =>
+          contents.printToPDF({
+            preferCSSPageSize: true,
+            margins: { top: 0, bottom: 0, left: 0, right: 0 }
+          })
+        );
+        await fs.writeFile(choice.filePath, pdf);
+        const reg = registerExportedFile(choice.filePath, { senderId: sender?.id ?? null });
+        return {
+          success: true,
+          data: reg.success
+            ? { exportId: reg.data.exportId, fileName: reg.data.fileName }
+            : { fileName: path.basename(choice.filePath) }
+        };
+      } catch (error) {
+        logError('Failed to save receipt PDF', error);
+        return receiptFailure('pdfFailed', 'Could not save the receipt PDF.');
+      }
     }
-  });
+  );
 }
 
 module.exports = { registerReceiptHandlers };

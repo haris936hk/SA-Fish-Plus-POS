@@ -1,27 +1,15 @@
 const { parentPort } = require('worker_threads');
+const { buildSafeCsv } = require('../../shared/validation/index.mjs');
 
 parentPort.on('message', (job) => {
   try {
-    const { data } = job;
+    const { data, numericColumns = [] } = job || {};
 
-    if (!data || data.length === 0) {
+    if (!Array.isArray(data) || data.length === 0) {
       throw new Error('No data to export');
     }
 
-    // Generic CSV builder — works for all export types
-    const headers = Object.keys(data[0]);
-    let csvContent = headers.join(',') + '\n';
-    data.forEach((row) => {
-      csvContent +=
-        headers
-          .map((h) => {
-            const val = row[h] != null ? String(row[h]) : '';
-            // Escape double quotes and wrap in quotes
-            return `"${val.replace(/"/g, '""')}"`;
-          })
-          .join(',') + '\n';
-    });
-
+    const csvContent = buildSafeCsv(data, { numericColumns });
     parentPort.postMessage({ success: true, csvContent });
   } catch (error) {
     parentPort.postMessage({ success: false, error: error.message });
