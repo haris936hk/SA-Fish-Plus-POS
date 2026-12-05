@@ -19,3 +19,22 @@ Branch: `feat/validation-security-overhaul` (branched from `main` @ `ccb4656`, b
 4. **Strict Numeric Precision**: Excess decimal places (e.g., >2 decimals for PKR, >3 decimals for kg, fractional values for discrete units) are rejected with localized validation errors rather than silently rounded.
 5. **Restricted `open-file` & `update-config`**: `open-file` only opens session-authorized `.csv`/`.pdf` exports created by the app; `update-config` rejects unknown, prototype-polluting, and system-managed (`window`, `backup`, `salesRetention`) keys.
 6. **Consistent `Asia/Karachi` Reporting**: All daily reports, dashboard today totals, rolling windows, and exports use `Asia/Karachi` (UTC+05:00) boundaries consistently and reject future dates.
+
+## Verification Status
+
+### Automated Verification Completed (Headless Linux Host)
+- **Unit, Integration, Security & Regression Tests**: `66/66` tests passed under Electron ABI (`npm test`) and `51/51` unit tests passed under host Node (`npm run test:unit`), with `87.26%` line / `89.40%` function coverage across measured modules.
+- **Database & Financial Reconciliation**: Verified pre-migration backup (`PRAGMA integrity_check`), versioned migrations (`v1`–`v3`), `PRAGMA foreign_keys = ON`, zero FK violations, repeated startup idempotency, backup-failure abort cleanup, and exact value-for-value pre/post financial parity on an isolated copy of `database/fish.db`.
+- **Automated Security Verification**: Verified sandboxed `preload.js` execution in an isolated `vm` context, `app://safish/` protocol path containment & CSP response headers inside packaged `app.asar`, IPC sender/frame/origin rejection (`file://`, subframes, unregistered windows), OWASP `scrypt` (`N=32768, r=8, p=3`) with v1→v2 transparent rehashing, rate limiting, and session file-access allowlist controls.
+- **Lint, Renderer Build & Linux Unpacked Packaging**: `npm run lint` (`0` errors, `0` warnings), `npm run build:renderer`, and offline `electron-builder --linux dir` + packaged `app.asar` verification all passed.
+
+### Pending Manual Graphical & Windows Acceptance Verification (Not Yet Performed)
+> [!NOTE]
+> The checks below require an interactive desktop GUI session, a Windows target machine, Microsoft Excel / LibreOffice Calc, and a physical thermal printer. None of these checks are marked passed until completed during manual acceptance testing.
+
+- [ ] Graphical Electron runtime smoke test (`npm run dev` and packaged binary) confirming sandboxed preload execution, `app://safish/` loading, live CSP enforcement with zero console violations, and navigation/window/permission restrictions.
+- [ ] Interactive English and Urdu (RTL) end-to-end UI workflows: first-time 6–12 digit PIN setup, weak-PIN rejection, Recovery Key acknowledgment, lock/unlock, PIN change, Recovery Key recovery, persisted lockout across app restart, Inventory, Suppliers, POS Sales, Dashboard, and protected Report tabs.
+- [ ] CSV formula-neutralization and numeric column rendering verified in Microsoft Excel and LibreOffice Calc.
+- [ ] Physical 58mm/80mm thermal receipt printing, PDF export save dialog, and `open-file` integration.
+- [ ] Windows NSIS installer build (`npm run build`), upgrade over an existing `%APPDATA%\SAFISH PLUS POS\` profile, restart persistence, and NTFS per-user credential storage verification.
+
