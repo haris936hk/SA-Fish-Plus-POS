@@ -76,6 +76,41 @@ export default [
     }
   },
 
+  // Shared Validation & Normalization Modules (ESM, runtime-agnostic)
+  {
+    files: ['src/shared/**/*.mjs'],
+    languageOptions: {
+      ecmaVersion: 2024,
+      sourceType: 'module',
+      globals: {
+        ...globals.es2024
+      }
+    },
+    rules: {
+      ...js.configs.recommended.rules,
+      'no-unused-vars': ['warn', { argsIgnorePattern: '^_' }],
+      'no-undef': 'error'
+    }
+  },
+
+  // Automated Tests & Test Runner (Node.js/CommonJS)
+  {
+    files: ['tests/**/*.js', 'scripts/run-tests.js'],
+    languageOptions: {
+      ecmaVersion: 2024,
+      sourceType: 'commonjs',
+      globals: {
+        ...globals.node,
+        ...globals.commonjs
+      }
+    },
+    rules: {
+      ...js.configs.recommended.rules,
+      'no-unused-vars': ['warn', { argsIgnorePattern: '^_' }],
+      'no-undef': 'error'
+    }
+  },
+
   // Prettier integration (must be the last object)
   eslintPluginPrettierRecommended
 ];

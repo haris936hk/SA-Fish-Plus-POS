@@ -14,6 +14,9 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
+    "test": "node scripts/run-tests.js",
+    "test:electron": "cross-env ELECTRON_RUN_AS_NODE=1 electron scripts/run-tests.js",
+    "test:coverage": "node scripts/run-tests.js --coverage",
     "seed": "cross-env ELECTRON_RUN_AS_NODE=1 electron scripts/seed-data.js"
   },
   "keywords": [
