@@ -1,6 +1,6 @@
 // Main-process-backed Inventory PIN Gate, Setup, Recovery, Change PIN, and Unlock Modal UI.
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   Alert,
   Box,
@@ -37,30 +37,36 @@ export function InventoryPinGate({ onAuthorized, compact = false }) {
   const [errorMessage, setErrorMessage] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
   const onAuthorizedRef = useRef(onAuthorized);
+  const translateRef = useRef(t);
   onAuthorizedRef.current = onAuthorized;
-
-  const refreshStatus = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await electron.getInventoryAuthStatus();
-      if (res?.success && res.data) {
-        setStatus(res.data);
-        if (res.data.authorized) {
-          onAuthorizedRef.current();
-          return;
-        }
-        setMode(res.data.configured ? 'verify' : 'setup');
-      }
-    } catch {
-      setErrorMessage(t('errors.unknownError'));
-    } finally {
-      setLoading(false);
-    }
-  }, [electron, t]);
+  translateRef.current = t;
 
   useEffect(() => {
+    let active = true;
+    const refreshStatus = async () => {
+      setLoading(true);
+      try {
+        const res = await electron.getInventoryAuthStatus();
+        if (active && res?.success && res.data) {
+          setStatus(res.data);
+          if (res.data.authorized) {
+            onAuthorizedRef.current();
+            return;
+          }
+          setMode(res.data.configured ? 'verify' : 'setup');
+        }
+      } catch {
+        if (active) setErrorMessage(translateRef.current('errors.unknownError'));
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+
     void refreshStatus();
-  }, [refreshStatus]);
+    return () => {
+      active = false;
+    };
+  }, [electron]);
 
   const clearInputs = () => {
     setPin('');

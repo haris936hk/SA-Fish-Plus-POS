@@ -2,7 +2,7 @@
 // Implements FR-4.1 to FR-4.14
 // Implements FR-4.1 to FR-4.14
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Title,
   Text,
@@ -76,20 +76,17 @@ export default function Reports() {
   const [exporting, setExporting] = useState(false);
   const [selectedDate, setSelectedDate] = useState(() => getBusinessDateString());
   const [dailyReport, setDailyReport] = useState(null);
-  const [inventoryReport, setInventoryReport] = useState(null);
-  const [salesReport, setSalesReport] = useState(null);
+  const [protectedReport, setProtectedReport] = useState(null);
   const [salesFilter, setSalesFilter] = useState('all');
-  const [supplierReport, setSupplierReport] = useState(null);
   const [supplierFilter, setSupplierFilter] = useState('all');
   const [activeTab, setActiveTab] = useState('daily');
   const [authBlocked, setAuthBlocked] = useState(false);
   const [unlockModalOpened, setUnlockModalOpened] = useState(false);
   const [authVersion, setAuthVersion] = useState(0);
+  const protectedRequestVersion = useRef(0);
 
   // Performance & Trends state
-  const [performanceData, setPerformanceData] = useState(null);
   const [performanceFilter, setPerformanceFilter] = useState('all');
-  const [trendsData, setTrendsData] = useState(null);
   const [trendsPeriod, setTrendsPeriod] = useState('30');
 
   const electron = useElectron();
@@ -101,154 +98,65 @@ export default function Reports() {
     return item[nameField] || item.name || '';
   };
 
-  const handleReportFailure = useCallback(
-    (result) => {
-      if (isAuthRequiredError(result)) {
-        setAuthBlocked(true);
-        return;
-      }
-      showError(translateError(result, t, 'errors.loadFailed'));
-    },
-    [showError, t]
-  );
+  const {
+    inventory: inventoryReport,
+    lifetime: salesReport,
+    supplier: supplierReport,
+    performance: performanceData,
+    trends: trendsData
+  } = (!authBlocked && protectedReport) || {};
 
-  // FR-4.1 to FR-4.7: Load daily report
-  const loadDailyReport = useCallback(
-    async (dateStr) => {
-      setLoading(true);
-      setAuthBlocked(false);
-      try {
-        const result = await electron.getDailyReport(dateStr);
-        if (result.success) {
-          setDailyReport(result.data);
-        } else {
-          handleReportFailure(result);
-        }
-      } catch {
-        showError(t('errors.loadFailed'));
-      } finally {
-        setLoading(false);
-      }
-    },
-    [electron, handleReportFailure, showError, t]
-  );
-
-  // FR-4.8 to FR-4.11: Load inventory report
-  const loadInventoryReport = useCallback(async () => {
-    setLoading(true);
-    setAuthBlocked(false);
-    try {
-      const result = await electron.getInventoryReport();
-      if (result.success) {
-        setInventoryReport(result.data);
-      } else {
-        handleReportFailure(result);
-      }
-    } catch {
-      showError(t('errors.loadFailed'));
-    } finally {
-      setLoading(false);
-    }
-  }, [electron, handleReportFailure, showError, t]);
-
-  // Load lifetime sales report
-  const loadSalesReport = useCallback(
-    async (filter) => {
-      setLoading(true);
-      setAuthBlocked(false);
-      try {
-        const result = await electron.getSalesReport(filter);
-        if (result.success) {
-          setSalesReport(result.data);
-        } else {
-          handleReportFailure(result);
-        }
-      } catch {
-        showError(t('errors.loadFailed'));
-      } finally {
-        setLoading(false);
-      }
-    },
-    [electron, handleReportFailure, showError, t]
-  );
-
-  // Load supplier restock report
-  const loadSupplierReport = useCallback(
-    async (filter) => {
-      setLoading(true);
-      setAuthBlocked(false);
-      try {
-        const result = await electron.getSupplierReport(filter);
-        if (result.success) {
-          setSupplierReport(result.data);
-        } else {
-          handleReportFailure(result);
-        }
-      } catch {
-        showError(t('errors.loadFailed'));
-      } finally {
-        setLoading(false);
-      }
-    },
-    [electron, handleReportFailure, showError, t]
-  );
-
-  // Load product performance data
-  const loadProductPerformance = useCallback(
-    async (filter) => {
-      setLoading(true);
-      setAuthBlocked(false);
-      try {
-        const result = await electron.getProductPerformance(filter);
-        if (result.success) {
-          setPerformanceData(result.data);
-        } else {
-          handleReportFailure(result);
-        }
-      } catch {
-        showError(t('errors.loadFailed'));
-      } finally {
-        setLoading(false);
-      }
-    },
-    [electron, handleReportFailure, showError, t]
-  );
-
-  // Load sales trends data
-  const loadSalesTrends = useCallback(
-    async (period) => {
-      setLoading(true);
-      setAuthBlocked(false);
-      try {
-        const result = await electron.getSalesTrends(period);
-        if (result.success) {
-          setTrendsData(result.data);
-        } else {
-          handleReportFailure(result);
-        }
-      } catch {
-        showError(t('errors.loadFailed'));
-      } finally {
-        setLoading(false);
-      }
-    },
-    [electron, handleReportFailure, showError, t]
-  );
+  const blockProtectedReports = useCallback(() => {
+    protectedRequestVersion.current += 1;
+    setProtectedReport(null);
+    setAuthBlocked(true);
+  }, []);
 
   useEffect(() => {
-    if (activeTab === 'daily') {
-      void loadDailyReport(selectedDate);
-    } else if (activeTab === 'inventory') {
-      void loadInventoryReport();
-    } else if (activeTab === 'lifetime') {
-      void loadSalesReport(salesFilter);
-    } else if (activeTab === 'supplier') {
-      void loadSupplierReport(supplierFilter);
-    } else if (activeTab === 'performance') {
-      void loadProductPerformance(performanceFilter);
-    } else if (activeTab === 'trends') {
-      void loadSalesTrends(trendsPeriod);
-    }
+    const reports = {
+      daily: () => electron.getDailyReport(selectedDate),
+      inventory: () => electron.getInventoryReport(),
+      lifetime: () => electron.getSalesReport(salesFilter),
+      supplier: () => electron.getSupplierReport(supplierFilter),
+      performance: () => electron.getProductPerformance(performanceFilter),
+      trends: () => electron.getSalesTrends(trendsPeriod)
+    };
+    const isProtected = activeTab !== 'daily';
+    const requestVersion = protectedRequestVersion.current;
+    let active = true;
+    const isCurrent = () =>
+      active && (!isProtected || requestVersion === protectedRequestVersion.current);
+
+    const loadReport = async () => {
+      setLoading(true);
+      if (isProtected) setProtectedReport(null);
+      try {
+        const result = await reports[activeTab]();
+        if (!isCurrent()) return;
+
+        if (result.success) {
+          if (isProtected) {
+            setProtectedReport({ [activeTab]: result.data });
+            setAuthBlocked(false);
+          } else {
+            setDailyReport(result.data);
+          }
+        } else if (isProtected && isAuthRequiredError(result)) {
+          blockProtectedReports();
+        } else {
+          showError(translateError(result, t, 'errors.loadFailed'));
+        }
+      } catch {
+        if (isCurrent()) showError(t('errors.loadFailed'));
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+
+    void loadReport();
+    return () => {
+      active = false;
+    };
   }, [
     activeTab,
     selectedDate,
@@ -257,12 +165,10 @@ export default function Reports() {
     performanceFilter,
     trendsPeriod,
     authVersion,
-    loadDailyReport,
-    loadInventoryReport,
-    loadSalesReport,
-    loadSupplierReport,
-    loadProductPerformance,
-    loadSalesTrends
+    blockProtectedReports,
+    electron,
+    showError,
+    t
   ]);
 
   // FR-4.6: Handle date change using Asia/Karachi strict calendar validation
@@ -329,6 +235,7 @@ export default function Reports() {
           autoClose: 8000
         });
       } else if (isAuthRequiredError(result)) {
+        blockProtectedReports();
         setUnlockModalOpened(true);
       } else if (result.code !== ERROR_CODES.EXPORT_CANCELLED) {
         showError(translateError(result, t, 'errors.saveFailed'));
@@ -406,7 +313,15 @@ export default function Reports() {
           </Group>
         </PageHeader>
 
-        <Tabs className="reports-tabs" value={activeTab} onChange={setActiveTab}>
+        <Tabs
+          className="reports-tabs"
+          value={activeTab}
+          onChange={(tab) => {
+            if (!tab || tab === activeTab) return;
+            setProtectedReport(null);
+            setActiveTab(tab);
+          }}
+        >
           <Tabs.List>
             <Tabs.Tab value="daily" leftSection={<IconChartBar size={16} />}>
               {t('reports.dailySales')}
@@ -746,7 +661,9 @@ export default function Reports() {
                       </Table.Thead>
                       <Table.Tbody>
                         {inventoryReport.lowStockItems.map((item) => {
-                          const status = getTranslatedStatus(getStockStatus(item.quantity));
+                          const status = getTranslatedStatus(
+                            getStockStatus(item.quantity, item.stock_status)
+                          );
                           return (
                             <Table.Tr key={item.id}>
                               <Table.Td fw={500}>
@@ -805,7 +722,9 @@ export default function Reports() {
                         </Table.Tr>
                       ) : (
                         inventoryReport.items.map((item) => {
-                          const status = getTranslatedStatus(getStockStatus(item.quantity));
+                          const status = getTranslatedStatus(
+                            getStockStatus(item.quantity, item.stock_status)
+                          );
                           return (
                             <Table.Tr key={item.id}>
                               <Table.Td fw={500}>
@@ -1218,7 +1137,6 @@ export default function Reports() {
         onClose={() => setUnlockModalOpened(false)}
         onUnlocked={() => {
           setUnlockModalOpened(false);
-          setAuthBlocked(false);
           setAuthVersion((v) => v + 1);
         }}
       />

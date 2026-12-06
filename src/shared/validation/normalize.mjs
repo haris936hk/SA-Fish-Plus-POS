@@ -17,7 +17,7 @@ const HORIZONTAL_WHITESPACE_REGEX = /[\p{Zs}\t]+/gu;
 const EDGE_WHITESPACE_REGEX = /^\p{White_Space}+|\p{White_Space}+$/gu;
 
 // Detect lone UTF-16 surrogates (malformed Unicode)
-function hasLoneSurrogate(str) {
+export function hasLoneSurrogate(str) {
   if (typeof str.isWellFormed === 'function') {
     return !str.isWellFormed();
   }

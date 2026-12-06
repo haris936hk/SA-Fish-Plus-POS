@@ -64,6 +64,7 @@ export default function Inventory() {
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch] = useDebouncedValue(searchQuery, 300);
   const tableRef = useRef(null);
+  const inventoryRequestRef = useRef(0);
   const [modalOpened, setModalOpened] = useState(false);
   const [editingFish, setEditingFish] = useState(null);
   const [restockModalOpened, setRestockModalOpened] = useState(false);
@@ -130,13 +131,24 @@ export default function Inventory() {
   const loadInventory = useCallback(
     async (page = 1) => {
       if (!isAuthorized) return;
+      const requestId = ++inventoryRequestRef.current;
       setLoading(true);
       try {
         const trimmedSearch = debouncedSearch.trim();
-        const result = trimmedSearch
-          ? await electron.searchFish(trimmedSearch, page, 50)
-          : await electron.getAllFish(page, 50);
+        const fetchPage = (pageNumber) =>
+          trimmedSearch
+            ? electron.searchFish(trimmedSearch, pageNumber, 50)
+            : electron.getAllFish(pageNumber, 50);
 
+        let result = await fetchPage(page);
+        if (requestId !== inventoryRequestRef.current) return;
+        if (result.success) {
+          const lastPage = Math.max(1, result.data.pagination.totalPages);
+          if (page > lastPage) {
+            result = await fetchPage(lastPage);
+            if (requestId !== inventoryRequestRef.current) return;
+          }
+        }
         if (result.success) {
           setItems(result.data.items);
           setPagination(result.data.pagination);
@@ -145,9 +157,9 @@ export default function Inventory() {
           showError(translateError(result, t, 'errors.loadFailed'));
         }
       } catch {
-        showError(t('errors.loadFailed'));
+        if (requestId === inventoryRequestRef.current) showError(t('errors.loadFailed'));
       } finally {
-        setLoading(false);
+        if (requestId === inventoryRequestRef.current) setLoading(false);
       }
     },
     [debouncedSearch, electron, handleAuthFailure, isAuthorized, showError, t]
@@ -162,6 +174,8 @@ export default function Inventory() {
 
   const handleLock = async () => {
     await electron.lockInventory();
+    inventoryRequestRef.current += 1;
+    setLoading(false);
     setIsAuthorized(false);
     setItems([]);
     showInfo(t('inventory.pin.lockedNotice'));

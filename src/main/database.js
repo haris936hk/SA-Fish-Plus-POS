@@ -312,17 +312,17 @@ async function initializeDatabase(customDbPath = null) {
     if (!existedBefore) {
       createBaseSchema(db);
       db.pragma(`user_version = ${TARGET_SCHEMA_VERSION}`);
+    } else if (initialVersion < TARGET_SCHEMA_VERSION) {
+      backupCreated = await createVerifiedBackup(db, dbPath, initialVersion);
+      createBaseSchema(db);
+      if (initialVersion < 1) runMigrationV1(db);
+      if (initialVersion < 2) runMigrationV2(db);
+      if (initialVersion < 3) {
+        const res = runMigrationV3(db);
+        legacyUnparseablePhones = res.legacyUnparseablePhones;
+      }
     } else {
       createBaseSchema(db);
-      if (initialVersion < TARGET_SCHEMA_VERSION) {
-        backupCreated = await createVerifiedBackup(db, dbPath, initialVersion);
-        if (initialVersion < 1) runMigrationV1(db);
-        if (initialVersion < 2) runMigrationV2(db);
-        if (initialVersion < 3) {
-          const res = runMigrationV3(db);
-          legacyUnparseablePhones = res.legacyUnparseablePhones;
-        }
-      }
     }
 
     // Post-migration quick integrity & foreign key checks

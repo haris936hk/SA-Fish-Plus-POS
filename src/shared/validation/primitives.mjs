@@ -2,7 +2,7 @@
 
 import { ERROR_CODES } from './error-codes.mjs';
 import { createIssue } from './errors.mjs';
-import { normalizeText, codePointLength } from './normalize.mjs';
+import { normalizeText, codePointLength, hasLoneSurrogate } from './normalize.mjs';
 import { getBusinessDateString } from './timezone.mjs';
 
 export const PROTOTYPE_POLLUTION_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -165,6 +165,41 @@ export function validateNormalizedString(value, options = {}) {
   }
 
   return { ok: true, value: text };
+}
+
+/**
+ * Validates an OS printer queue name without collapsing or trimming internal/edge spaces,
+ * so exact `printer.name === deviceName` matching succeeds for driver names with multiple spaces.
+ */
+export function validatePrinterDeviceName(value, options = {}) {
+  const { field = 'Printer Name', maxLength = 255 } = options;
+
+  if (value === undefined || value === null || value === '') {
+    return { ok: true, value: '' };
+  }
+
+  if (typeof value !== 'string') {
+    return { ok: false, issue: createIssue(ERROR_CODES.INVALID_TYPE, { field }) };
+  }
+
+  if (hasLoneSurrogate(value)) {
+    return { ok: false, issue: createIssue(ERROR_CODES.INVALID_UNICODE, { field }) };
+  }
+
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001F\u007F-\u009F\u061C\u202A-\u202E\u2066-\u2069]/.test(value)) {
+    return { ok: false, issue: createIssue(ERROR_CODES.INVALID_PAYLOAD, { field }) };
+  }
+
+  if (value.trim() === '') {
+    return { ok: true, value: '' };
+  }
+
+  if (codePointLength(value) > maxLength) {
+    return { ok: false, issue: createIssue(ERROR_CODES.MAX_LENGTH, { field, max: maxLength }) };
+  }
+
+  return { ok: true, value };
 }
 
 /**

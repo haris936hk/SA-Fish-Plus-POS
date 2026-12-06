@@ -6,7 +6,8 @@ const receiptDateFormatter = new Intl.DateTimeFormat('en-GB', {
   year: 'numeric',
   hour: '2-digit',
   minute: '2-digit',
-  hour12: true
+  hour12: true,
+  timeZone: 'Asia/Karachi'
 });
 
 const receiptAmountFormatter = new Intl.NumberFormat('en-PK', {

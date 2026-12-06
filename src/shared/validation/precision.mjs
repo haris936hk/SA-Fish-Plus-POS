@@ -41,8 +41,28 @@ export function parseStrictDecimal(value, options = {}) {
     rawStr = String(value);
     // Normalize scientific notation for small/large finite numbers when safe
     if (/[eE]/.test(rawStr)) {
+      const expMatch = /[eE]([+-]?\d+)$/.exec(rawStr);
+      const exponent = expMatch ? Number(expMatch[1]) : 0;
+      if (value !== 0 && exponent < 0 && -exponent > maxDecimals) {
+        return {
+          ok: false,
+          issue:
+            maxDecimals === 0
+              ? createIssue(ERROR_CODES.INTEGER_REQUIRED, { field })
+              : createIssue(ERROR_CODES.INVALID_PRECISION, { field, decimals: maxDecimals })
+        };
+      }
       rawStr = value.toFixed(Math.min(12, maxDecimals + 4)).replace(/\.?0+$/, '');
       if (rawStr === '-0') rawStr = '0';
+      if (value !== 0 && rawStr === '0') {
+        return {
+          ok: false,
+          issue:
+            maxDecimals === 0
+              ? createIssue(ERROR_CODES.INTEGER_REQUIRED, { field })
+              : createIssue(ERROR_CODES.INVALID_PRECISION, { field, decimals: maxDecimals })
+        };
+      }
     }
   } else if (allowString && typeof value === 'string') {
     const trimmed = value.trim();

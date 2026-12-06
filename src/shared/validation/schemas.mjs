@@ -16,6 +16,7 @@ import {
   rejectUnknownKeys,
   validatePositiveId,
   validateNormalizedString,
+  validatePrinterDeviceName,
   validateCalendarDate,
   validateEnumValue,
   validateRequestId,
@@ -527,9 +528,8 @@ export function validateReceiptPrinterSettings(settings) {
   }
 
   const fieldErrors = {};
-  const deviceRes = validateNormalizedString(settings.deviceName ?? '', {
+  const deviceRes = validatePrinterDeviceName(settings.deviceName ?? '', {
     field: 'Printer Name',
-    required: false,
     maxLength: 255
   });
   if (!deviceRes.ok) addFieldError(fieldErrors, 'deviceName', deviceRes.issue);

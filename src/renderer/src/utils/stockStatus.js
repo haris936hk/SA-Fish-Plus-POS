@@ -1,44 +1,20 @@
 // Stock status utilities for SA Fish Plus
 // Implements FR-2.13 to FR-2.17
 
-/**
- * Get stock status based on quantity
- * FR-2.14: Out of Stock when quantity = 0
- * FR-2.15: Low Stock when quantity < 10
- * FR-2.16: Adequate when quantity 10-49
- * FR-2.17: Good when quantity >= 50
- */
-export function getStockStatus(quantity) {
-  if (quantity === 0) {
-    return {
-      key: 'outOfStock',
-      label: 'Out of Stock',
-      color: 'red',
-      variant: 'filled'
-    };
-  }
-  if (quantity < 10) {
-    return {
-      key: 'low',
-      label: 'Low Stock',
-      color: 'orange',
-      variant: 'filled'
-    };
-  }
-  if (quantity < 50) {
-    return {
-      key: 'adequate',
-      label: 'Adequate',
-      color: 'gray',
-      variant: 'light'
-    };
-  }
-  return {
-    key: 'good',
-    label: 'Good',
-    color: 'teal',
-    variant: 'light'
-  };
+const STOCK_STATUSES = {
+  out_of_stock: { key: 'outOfStock', label: 'Out of Stock', color: 'red', variant: 'filled' },
+  critical: { key: 'critical', label: 'Critical', color: 'red', variant: 'filled' },
+  low: { key: 'low', label: 'Low Stock', color: 'orange', variant: 'filled' },
+  adequate: { key: 'adequate', label: 'Adequate', color: 'gray', variant: 'light' },
+  good: { key: 'good', label: 'Good', color: 'teal', variant: 'light' }
+};
+
+export function getStockStatus(quantity, reportStatus) {
+  if (Object.hasOwn(STOCK_STATUSES, reportStatus)) return STOCK_STATUSES[reportStatus];
+  if (quantity === 0) return STOCK_STATUSES.out_of_stock;
+  if (quantity < 10) return STOCK_STATUSES.low;
+  if (quantity < 50) return STOCK_STATUSES.adequate;
+  return STOCK_STATUSES.good;
 }
 
 /**
@@ -118,7 +94,8 @@ export function formatDate(dateString) {
   const formatted = parseDate(dateString).toLocaleDateString('en-GB', {
     year: 'numeric',
     month: 'short',
-    day: 'numeric'
+    day: 'numeric',
+    timeZone: 'Asia/Karachi'
   });
   return `\u200E${formatted}`;
 }
@@ -132,7 +109,8 @@ export function formatDateTime(dateString) {
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
-    minute: '2-digit'
+    minute: '2-digit',
+    timeZone: 'Asia/Karachi'
   });
   return `\u200E${formatted}`;
 }

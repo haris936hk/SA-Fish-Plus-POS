@@ -181,6 +181,29 @@ describe('Domain validation schemas', () => {
         .success,
       true
     );
+    // Preserves consecutive/edge spaces in OS printer names so exact matching works
+    const spaced = validateReceiptPrinterSettings({
+      deviceName: 'POS-80  Series ',
+      paperWidth: 80,
+      printableWidth: 70
+    });
+    assert.equal(spaced.success, true);
+    assert.equal(spaced.data.deviceName, 'POS-80  Series ');
+
+    const cfgSpaced = validateConfigPatch(DEFAULT_CONFIG, {
+      receiptPrinter: { deviceName: 'POS-80  Series ', paperWidth: 80, printableWidth: 70 }
+    });
+    assert.equal(cfgSpaced.success, true);
+    assert.equal(cfgSpaced.data.receiptPrinter.deviceName, 'POS-80  Series ');
+
+    assert.equal(
+      validateReceiptPrinterSettings({
+        deviceName: 'Bad\u0000Printer',
+        paperWidth: 80,
+        printableWidth: 70
+      }).success,
+      false
+    );
     assert.equal(
       validateReceiptPrinterSettings({
         deviceName: 'XP-80',

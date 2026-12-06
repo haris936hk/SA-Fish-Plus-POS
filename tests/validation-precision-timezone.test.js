@@ -1,5 +1,6 @@
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
+const { formatReceiptDate } = require('../src/main/dateFormatter');
 const {
   parseStrictDecimal,
   multiplyUnitsByPaisa,
@@ -26,6 +27,17 @@ describe('Fixed-point financial & quantity precision', () => {
     const fractionalDiscrete = parseStrictDecimal(1.5, { maxDecimals: 0, min: 1, max: 100 });
     assert.equal(fractionalDiscrete.ok, false);
     assert.equal(fractionalDiscrete.issue.code, ERROR_CODES.INTEGER_REQUIRED);
+
+    // Tiny scientific-notation decimals must be rejected instead of silently rounding to 0
+    for (const tiny of [1e-7, 4e-7, -1e-7, 1e-20]) {
+      const tinyMoney = parseStrictDecimal(tiny, { maxDecimals: 2, min: 0, max: 1000 });
+      assert.equal(tinyMoney.ok, false);
+      assert.equal(tinyMoney.issue.code, ERROR_CODES.INVALID_PRECISION);
+
+      const tinyInt = parseStrictDecimal(tiny, { maxDecimals: 0, min: 0, max: 1000 });
+      assert.equal(tinyInt.ok, false);
+      assert.equal(tinyInt.issue.code, ERROR_CODES.INTEGER_REQUIRED);
+    }
   });
 
   it('rejects NaN, Infinity, non-numeric strings, booleans, and trailing garbage', () => {
@@ -100,5 +112,11 @@ describe('Asia/Karachi business timezone & strict calendar date validation', () 
     const rev = validateDateRange('2026-06-10', '2026-06-05', { now: fixedNow });
     assert.equal(rev.ok, false);
     assert.equal(rev.issue.code, ERROR_CODES.DATE_RANGE_REVERSED);
+  });
+
+  it('formats receipt timestamps in Asia/Karachi regardless of host OS timezone', () => {
+    // 2026-06-16 20:30:00 UTC === 17/06/2026, 01:30 AM Asia/Karachi
+    const formatted = formatReceiptDate('2026-06-16 20:30:00');
+    assert.match(formatted, /^17\/06\/2026,\s*01:30\s*AM$/);
   });
 });

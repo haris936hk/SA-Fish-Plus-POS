@@ -35,6 +35,7 @@ const {
   fromPaisa,
   toQuantityUnits,
   fromQuantityUnits,
+  getUnitQuantitySpec,
   multiplyUnitsByPaisa,
   calculateWeightedAverageCostPaisa,
   getBusinessDateString,
@@ -601,12 +602,43 @@ function registerIpcHandlers(deps = {}) {
         const newUnits = existingUnits + v.amountUnits;
         const newQuantity = fromQuantityUnits(newUnits, unitType);
 
-        const newWacPaisa = calculateWeightedAverageCostPaisa(
-          existingUnits,
-          existingPricePaisa,
-          v.amountUnits,
-          v.purchasePricePaisa
-        );
+        // Compute WAC from authoritative remaining FIFO batches (falling back to fish.purchase_price
+        // only for any legacy stock not backed by restock_history rows) so prior sales never drift cost.
+        const remainingBatches = db
+          .prepare(
+            `SELECT remaining_quantity, purchase_price
+             FROM restock_history
+             WHERE fish_id = ? AND remaining_quantity > 0`
+          )
+          .all(v.fishId);
+        let trackedUnits = 0n;
+        let trackedNumerator = 0n;
+        for (const batch of remainingBatches) {
+          const bUnits = BigInt(toQuantityUnits(batch.remaining_quantity, unitType));
+          if (bUnits > 0n) {
+            trackedUnits += bUnits;
+            trackedNumerator += bUnits * BigInt(toPaisa(batch.purchase_price));
+          }
+        }
+        let newWacPaisa;
+        if (trackedUnits > 0n) {
+          const untrackedUnits =
+            BigInt(existingUnits) > trackedUnits ? BigInt(existingUnits) - trackedUnits : 0n;
+          const totalNumerator =
+            trackedNumerator +
+            untrackedUnits * BigInt(existingPricePaisa) +
+            BigInt(v.amountUnits) * BigInt(v.purchasePricePaisa);
+          const totalDenom = BigInt(newUnits);
+          newWacPaisa =
+            totalDenom > 0n ? Number((totalNumerator * 2n + totalDenom) / (totalDenom * 2n)) : 0;
+        } else {
+          newWacPaisa = calculateWeightedAverageCostPaisa(
+            existingUnits,
+            existingPricePaisa,
+            v.amountUnits,
+            v.purchasePricePaisa
+          );
+        }
         const newPurchasePrice = fromPaisa(newWacPaisa);
         const batchTotalAmount = fromPaisa(v.totalPaisa);
 
@@ -974,7 +1006,7 @@ function registerIpcHandlers(deps = {}) {
         'UPDATE restock_history SET remaining_quantity = ? WHERE id = ?'
       );
       const updateFishStock = db.prepare(
-        'UPDATE fish_inventory SET quantity = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
+        'UPDATE fish_inventory SET quantity = ?, purchase_price = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
       );
 
       // 2. Authoritative existence & stock verification for ALL items BEFORE mutating any row
@@ -1015,21 +1047,30 @@ function registerIpcHandlers(deps = {}) {
       for (const { item, fish, unitType, availableUnits, itemQtyUnits } of resolvedItems) {
         let remainingToDeductUnits = itemQtyUnits;
         let exactCostPaisa = 0;
+        let remainingBatchUnits = 0n;
+        let remainingBatchNumerator = 0n;
         const batches = selectBatches.all(item.fish_id);
 
         for (const batch of batches) {
-          if (remainingToDeductUnits <= 0) break;
           const batchRemUnits = toQuantityUnits(batch.remaining_quantity, unitType);
-          const deductUnits = Math.min(batchRemUnits, remainingToDeductUnits);
           const batchPricePaisa = toPaisa(batch.purchase_price);
-          exactCostPaisa += multiplyUnitsByPaisa(deductUnits, batchPricePaisa, unitType);
-          remainingToDeductUnits -= deductUnits;
-          const nextBatchQty = fromQuantityUnits(batchRemUnits - deductUnits, unitType);
-          updateBatch.run(nextBatchQty, batch.id);
+          let nextBatchRemUnits = batchRemUnits;
+          if (remainingToDeductUnits > 0) {
+            const deductUnits = Math.min(batchRemUnits, remainingToDeductUnits);
+            exactCostPaisa += multiplyUnitsByPaisa(deductUnits, batchPricePaisa, unitType);
+            remainingToDeductUnits -= deductUnits;
+            nextBatchRemUnits = batchRemUnits - deductUnits;
+            const nextBatchQty = fromQuantityUnits(nextBatchRemUnits, unitType);
+            updateBatch.run(nextBatchQty, batch.id);
+          }
+          if (nextBatchRemUnits > 0) {
+            remainingBatchUnits += BigInt(nextBatchRemUnits);
+            remainingBatchNumerator += BigInt(nextBatchRemUnits) * BigInt(batchPricePaisa);
+          }
         }
 
+        const fallbackCostPaisa = toPaisa(fish.purchase_price);
         if (remainingToDeductUnits > 0) {
-          const fallbackCostPaisa = toPaisa(fish.purchase_price);
           exactCostPaisa += multiplyUnitsByPaisa(
             remainingToDeductUnits,
             fallbackCostPaisa,
@@ -1039,8 +1080,31 @@ function registerIpcHandlers(deps = {}) {
 
         const lineTotalPaisa = multiplyUnitsByPaisa(itemQtyUnits, item.sellingPricePaisa, unitType);
         const lineProfitPaisa = lineTotalPaisa - exactCostPaisa;
-        const nextStockQty = fromQuantityUnits(availableUnits - itemQtyUnits, unitType);
-        updateFishStock.run(nextStockQty, item.fish_id);
+        const nextStockUnits = availableUnits - itemQtyUnits;
+        const nextStockQty = fromQuantityUnits(nextStockUnits, unitType);
+
+        // Recalculate remaining average purchase price from remaining FIFO batches
+        let nextPurchasePricePaisa = 0;
+        if (nextStockUnits > 0) {
+          if (remainingBatchUnits > 0n) {
+            const untrackedUnits =
+              BigInt(nextStockUnits) > remainingBatchUnits
+                ? BigInt(nextStockUnits) - remainingBatchUnits
+                : 0n;
+            const num = remainingBatchNumerator + untrackedUnits * BigInt(fallbackCostPaisa);
+            const den = BigInt(nextStockUnits);
+            nextPurchasePricePaisa = Number((num * 2n + den) / (den * 2n));
+          } else {
+            nextPurchasePricePaisa = fallbackCostPaisa;
+          }
+        }
+        updateFishStock.run(nextStockQty, fromPaisa(nextPurchasePricePaisa), item.fish_id);
+
+        // Store realized FIFO unit cost on the sale line so Cost Price reconciles with Line Profit
+        const qtySpec = getUnitQuantitySpec(unitType);
+        const unitCostNum = BigInt(exactCostPaisa) * BigInt(qtySpec.scale);
+        const unitCostDen = BigInt(itemQtyUnits);
+        const realizedUnitCostPaisa = Number((unitCostNum * 2n + unitCostDen) / (unitCostDen * 2n));
 
         subtotalPaisa += lineTotalPaisa;
         totalLineProfitPaisa += lineProfitPaisa;
@@ -1050,7 +1114,7 @@ function registerIpcHandlers(deps = {}) {
           fish_name: fish.name,
           quantity: item.quantity,
           unit_price: item.selling_price,
-          purchase_price: fromPaisa(toPaisa(fish.purchase_price)),
+          purchase_price: fromPaisa(realizedUnitCostPaisa),
           total_amount: fromPaisa(lineTotalPaisa),
           profit: fromPaisa(lineProfitPaisa)
         });
@@ -1291,7 +1355,24 @@ function registerIpcHandlers(deps = {}) {
     const thresholds = getStockThresholds();
 
     const totalValue = db
-      .prepare('SELECT COALESCE(SUM(quantity * purchase_price), 0) as value FROM fish_inventory')
+      .prepare(
+        `SELECT COALESCE(SUM(
+                  CASE
+                    WHEN rv.fifo_qty IS NOT NULL AND rv.fifo_qty > 0
+                      THEN rv.fifo_value + MAX(0, fi.quantity - rv.fifo_qty) * fi.purchase_price
+                    ELSE fi.quantity * fi.purchase_price
+                  END
+                ), 0) as value
+         FROM fish_inventory fi
+         LEFT JOIN (
+           SELECT fish_id,
+                  SUM(remaining_quantity) as fifo_qty,
+                  SUM(remaining_quantity * purchase_price) as fifo_value
+           FROM restock_history
+           WHERE remaining_quantity > 0
+           GROUP BY fish_id
+         ) rv ON rv.fish_id = fi.id`
+      )
       .get();
 
     const totalQuantity = db
@@ -1300,16 +1381,29 @@ function registerIpcHandlers(deps = {}) {
 
     const items = db
       .prepare(
-        `SELECT *, ROUND(quantity, 3) as quantity, (quantity * purchase_price) as item_value,
+        `SELECT fi.*, ROUND(fi.quantity, 3) as quantity,
                 CASE
-                  WHEN quantity = 0 THEN 'out_of_stock'
-                  WHEN quantity <= ? THEN 'critical'
-                  WHEN quantity <= ? THEN 'low'
-                  WHEN quantity < 50 THEN 'adequate'
+                  WHEN rv.fifo_qty IS NOT NULL AND rv.fifo_qty > 0
+                    THEN rv.fifo_value + MAX(0, fi.quantity - rv.fifo_qty) * fi.purchase_price
+                  ELSE fi.quantity * fi.purchase_price
+                END as item_value,
+                CASE
+                  WHEN fi.quantity = 0 THEN 'out_of_stock'
+                  WHEN fi.quantity <= ? THEN 'critical'
+                  WHEN fi.quantity <= ? THEN 'low'
+                  WHEN fi.quantity < 50 THEN 'adequate'
                   ELSE 'good'
                 END as stock_status
-         FROM fish_inventory
-         ORDER BY name ASC, id ASC`
+         FROM fish_inventory fi
+         LEFT JOIN (
+           SELECT fish_id,
+                  SUM(remaining_quantity) as fifo_qty,
+                  SUM(remaining_quantity * purchase_price) as fifo_value
+           FROM restock_history
+           WHERE remaining_quantity > 0
+           GROUP BY fish_id
+         ) rv ON rv.fish_id = fi.id
+         ORDER BY fi.name ASC, fi.id ASC`
       )
       .all(thresholds.criticalThreshold, thresholds.warningThreshold);
 
@@ -1398,7 +1492,8 @@ function registerIpcHandlers(deps = {}) {
     const products = range
       ? db
           .prepare(
-            `SELECT s.fish_id, s.fish_name,
+            `SELECT s.fish_id,
+                    COALESCE(fi.name, MAX(s.fish_name)) as fish_name,
                     SUM(s.quantity) as total_quantity_sold,
                     SUM(s.total_amount) as total_revenue,
                     SUM(s.profit) as total_profit,
@@ -1407,14 +1502,16 @@ function registerIpcHandlers(deps = {}) {
                     AVG(s.total_amount) as avg_sale_amount
              FROM sales s
              JOIN invoices i ON s.invoice_id = i.id
+             LEFT JOIN fish_inventory fi ON s.fish_id = fi.id
              WHERE i.created_at >= ? AND i.created_at < ?
-             GROUP BY s.fish_id, s.fish_name
+             GROUP BY s.fish_id
              ORDER BY total_revenue DESC, s.fish_id ASC`
           )
           .all(range.startUtc, range.endUtc)
       : db
           .prepare(
-            `SELECT s.fish_id, s.fish_name,
+            `SELECT s.fish_id,
+                    COALESCE(fi.name, MAX(s.fish_name)) as fish_name,
                     SUM(s.quantity) as total_quantity_sold,
                     SUM(s.total_amount) as total_revenue,
                     SUM(s.profit) as total_profit,
@@ -1423,7 +1520,8 @@ function registerIpcHandlers(deps = {}) {
                     AVG(s.total_amount) as avg_sale_amount
              FROM sales s
              JOIN invoices i ON s.invoice_id = i.id
-             GROUP BY s.fish_id, s.fish_name
+             LEFT JOIN fish_inventory fi ON s.fish_id = fi.id
+             GROUP BY s.fish_id
              ORDER BY total_revenue DESC, s.fish_id ASC`
           )
           .all();
@@ -1431,29 +1529,38 @@ function registerIpcHandlers(deps = {}) {
     const summary = range
       ? db
           .prepare(
-            `SELECT COUNT(DISTINCT s.fish_id) as unique_products_sold,
-                    COALESCE(SUM(s.total_amount), 0) as total_revenue,
-                    COALESCE(SUM(s.profit), 0) as total_profit,
-                    COUNT(DISTINCT s.invoice_id) as total_transactions
-             FROM sales s
-             JOIN invoices i ON s.invoice_id = i.id
+            `SELECT (SELECT COUNT(DISTINCT s.fish_id)
+                     FROM sales s
+                     JOIN invoices i2 ON s.invoice_id = i2.id
+                     WHERE i2.created_at >= ? AND i2.created_at < ?) as unique_products_sold,
+                    COALESCE(SUM(i.total_amount), 0) as total_revenue,
+                    COALESCE(SUM(i.total_profit), 0) as total_profit,
+                    COUNT(*) as total_transactions
+             FROM invoices i
              WHERE i.created_at >= ? AND i.created_at < ?`
           )
-          .get(range.startUtc, range.endUtc)
+          .get(range.startUtc, range.endUtc, range.startUtc, range.endUtc)
       : db
           .prepare(
-            `SELECT COUNT(DISTINCT s.fish_id) as unique_products_sold,
-                    COALESCE(SUM(s.total_amount), 0) as total_revenue,
-                    COALESCE(SUM(s.profit), 0) as total_profit,
-                    COUNT(DISTINCT s.invoice_id) as total_transactions
-             FROM sales s
-             JOIN invoices i ON s.invoice_id = i.id`
+            `SELECT (SELECT COUNT(DISTINCT s.fish_id) FROM sales s) as unique_products_sold,
+                    COALESCE(SUM(i.total_amount), 0) as total_revenue,
+                    COALESCE(SUM(i.total_profit), 0) as total_profit,
+                    COUNT(*) as total_transactions
+             FROM invoices i`
           )
           .get();
 
     return {
       success: true,
-      data: { filter: validFilter, products, summary }
+      data: {
+        filter: validFilter,
+        products,
+        summary: {
+          ...summary,
+          total_revenue: fromPaisa(toPaisa(summary.total_revenue)),
+          total_profit: fromPaisa(toPaisa(summary.total_profit))
+        }
+      }
     };
   });
 
@@ -1468,46 +1575,60 @@ function registerIpcHandlers(deps = {}) {
     const previousRange = getPreviousRollingPeriodUtcRange(days, now);
     const db = getDb();
 
-    // Group by explicit Asia/Karachi (+5 hours) business calendar day
+    // Group by explicit Asia/Karachi (+5 hours) business calendar day using post-discount invoices
     const dailyTrends = db
       .prepare(
         `SELECT date(datetime(i.created_at, '+5 hours')) as date,
-                SUM(s.total_amount) as revenue,
-                SUM(s.profit) as profit,
-                COUNT(DISTINCT s.invoice_id) as transactions,
-                SUM(s.quantity) as items_sold
-         FROM sales s
-         JOIN invoices i ON s.invoice_id = i.id
+                COALESCE(SUM(i.total_amount), 0) as revenue,
+                COALESCE(SUM(i.total_profit), 0) as profit,
+                COUNT(*) as transactions,
+                COALESCE(SUM(si.items_sold), 0) as items_sold
+         FROM invoices i
+         LEFT JOIN (
+           SELECT invoice_id, SUM(quantity) as items_sold
+           FROM sales
+           GROUP BY invoice_id
+         ) si ON si.invoice_id = i.id
          WHERE i.created_at >= ? AND i.created_at < ?
          GROUP BY date(datetime(i.created_at, '+5 hours'))
          ORDER BY date ASC`
       )
-      .all(currentRange.startUtc, currentRange.endUtc);
+      .all(currentRange.startUtc, currentRange.endUtc)
+      .map((row) => ({
+        ...row,
+        revenue: fromPaisa(toPaisa(row.revenue)),
+        profit: fromPaisa(toPaisa(row.profit))
+      }));
 
     const weeklyTrends = db
       .prepare(
         `SELECT strftime('%Y-W%W', datetime(i.created_at, '+5 hours')) as week,
                 MIN(date(datetime(i.created_at, '+5 hours'))) as week_start,
-                SUM(s.total_amount) as revenue,
-                SUM(s.profit) as profit,
-                COUNT(DISTINCT s.invoice_id) as transactions
-         FROM sales s
-         JOIN invoices i ON s.invoice_id = i.id
+                COALESCE(SUM(i.total_amount), 0) as revenue,
+                COALESCE(SUM(i.total_profit), 0) as profit,
+                COUNT(*) as transactions
+         FROM invoices i
          WHERE i.created_at >= ? AND i.created_at < ?
          GROUP BY strftime('%Y-W%W', datetime(i.created_at, '+5 hours'))
          ORDER BY week ASC`
       )
-      .all(currentRange.startUtc, currentRange.endUtc);
+      .all(currentRange.startUtc, currentRange.endUtc)
+      .map((row) => ({
+        ...row,
+        revenue: fromPaisa(toPaisa(row.revenue)),
+        profit: fromPaisa(toPaisa(row.profit))
+      }));
 
     const topProducts = db
       .prepare(
-        `SELECT s.fish_name,
+        `SELECT COALESCE(fi.name, MAX(s.fish_name)) as fish_name,
                 SUM(s.total_amount) as revenue,
                 SUM(s.quantity) as quantity_sold
          FROM sales s
          JOIN invoices i ON s.invoice_id = i.id
+         LEFT JOIN fish_inventory fi ON s.fish_id = fi.id
          WHERE i.created_at >= ? AND i.created_at < ?
-         GROUP BY s.fish_id, s.fish_name
+         GROUP BY s.fish_id
          ORDER BY revenue DESC, s.fish_id ASC
          LIMIT 5`
       )
@@ -1595,22 +1716,37 @@ function registerIpcHandlers(deps = {}) {
       const thresholds = getStockThresholds();
       exportData = db
         .prepare(
-          `SELECT name as "Fish Name",
-                  ROUND(quantity, 3) as "Quantity",
-                  unit_type as "Unit",
-                  ROUND(purchase_price, 2) as "Purchase Price",
-                  ROUND(quantity * purchase_price, 2) as "Stock Value",
+          `SELECT fi.name as "Fish Name",
+                  ROUND(fi.quantity, 3) as "Quantity",
+                  fi.unit_type as "Unit",
+                  ROUND(fi.purchase_price, 2) as "Purchase Price",
+                  ROUND(
+                    CASE
+                      WHEN rv.fifo_qty IS NOT NULL AND rv.fifo_qty > 0
+                        THEN rv.fifo_value + MAX(0, fi.quantity - rv.fifo_qty) * fi.purchase_price
+                      ELSE fi.quantity * fi.purchase_price
+                    END,
+                    2
+                  ) as "Stock Value",
                   CASE
-                    WHEN quantity = 0 THEN 'Out of Stock'
-                    WHEN quantity <= ? THEN 'Critical'
-                    WHEN quantity <= ? THEN 'Low'
-                    WHEN quantity < 50 THEN 'Adequate'
+                    WHEN fi.quantity = 0 THEN 'Out of Stock'
+                    WHEN fi.quantity <= ? THEN 'Critical'
+                    WHEN fi.quantity <= ? THEN 'Low'
+                    WHEN fi.quantity < 50 THEN 'Adequate'
                     ELSE 'Good'
                   END as "Stock Status",
-                  datetime(created_at, '+5 hours') as "Date Added",
-                  datetime(updated_at, '+5 hours') as "Last Updated"
-           FROM fish_inventory
-           ORDER BY name ASC, id ASC
+                  datetime(fi.created_at, '+5 hours') as "Date Added",
+                  datetime(fi.updated_at, '+5 hours') as "Last Updated"
+           FROM fish_inventory fi
+           LEFT JOIN (
+             SELECT fish_id,
+                    SUM(remaining_quantity) as fifo_qty,
+                    SUM(remaining_quantity * purchase_price) as fifo_value
+             FROM restock_history
+             WHERE remaining_quantity > 0
+             GROUP BY fish_id
+           ) rv ON rv.fish_id = fi.id
+           ORDER BY fi.name ASC, fi.id ASC
            LIMIT ?`
         )
         .all(
@@ -1702,7 +1838,7 @@ function registerIpcHandlers(deps = {}) {
       exportData = range
         ? db
             .prepare(
-              `SELECT s.fish_name as "Fish Name",
+              `SELECT COALESCE(fi.name, MAX(s.fish_name)) as "Fish Name",
                       ROUND(SUM(s.quantity), 3) as "Total Qty Sold",
                       ROUND(SUM(s.total_amount), 2) as "Total Revenue",
                       ROUND(SUM(s.profit), 2) as "Total Profit",
@@ -1711,15 +1847,16 @@ function registerIpcHandlers(deps = {}) {
                       ROUND(AVG(s.unit_price), 2) as "Avg Unit Price"
                FROM sales s
                JOIN invoices i ON s.invoice_id = i.id
+               LEFT JOIN fish_inventory fi ON s.fish_id = fi.id
                WHERE i.created_at >= ? AND i.created_at < ?
-               GROUP BY s.fish_id, s.fish_name
+               GROUP BY s.fish_id
                ORDER BY SUM(s.total_amount) DESC, s.fish_id ASC
                LIMIT ?`
             )
             .all(range.startUtc, range.endUtc, RESOURCE_LIMITS.MAX_EXPORT_ROWS + 1)
         : db
             .prepare(
-              `SELECT s.fish_name as "Fish Name",
+              `SELECT COALESCE(fi.name, MAX(s.fish_name)) as "Fish Name",
                       ROUND(SUM(s.quantity), 3) as "Total Qty Sold",
                       ROUND(SUM(s.total_amount), 2) as "Total Revenue",
                       ROUND(SUM(s.profit), 2) as "Total Profit",
@@ -1728,7 +1865,8 @@ function registerIpcHandlers(deps = {}) {
                       ROUND(AVG(s.unit_price), 2) as "Avg Unit Price"
                FROM sales s
                JOIN invoices i ON s.invoice_id = i.id
-               GROUP BY s.fish_id, s.fish_name
+               LEFT JOIN fish_inventory fi ON s.fish_id = fi.id
+               GROUP BY s.fish_id
                ORDER BY SUM(s.total_amount) DESC, s.fish_id ASC
                LIMIT ?`
             )

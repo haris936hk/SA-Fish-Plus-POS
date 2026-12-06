@@ -360,6 +360,89 @@ describe('Database migrations, integrity & real IPC handler integration', () => 
     assert.equal(future.success, false);
     assert.equal(future.code, ERROR_CODES.DATE_IN_FUTURE);
   });
+
+  it('recomputes FIFO purchase_price after sales, aligns inventory valuation, applies discounts in trends/performance, and merges renamed fish', async () => {
+    await unlockInventory();
+
+    const supId = (await ipc.invoke('add-supplier', senderEvent, { name: 'Coastal Supply' })).data
+      .id;
+    const fishId = (await ipc.invoke('add-fish', senderEvent, { name: 'Rahu' })).data.id;
+
+    // Two FIFO batches: 10kg @ 500 and 10kg @ 700 (WAC = 600)
+    await ipc.invoke('restock-fish', senderEvent, fishId, 10, 500, supId, 'rst-fifo-001');
+    await ipc.invoke('restock-fish', senderEvent, fishId, 10, 700, supId, 'rst-fifo-002');
+
+    // Sell 10kg @ 800 with 200 discount -> consumes batch 1 (@500); remaining is 10kg @ 700 = 7000
+    const sale1 = await ipc.invoke('record-transaction', senderEvent, {
+      items: [{ fish_id: fishId, quantity: 10, selling_price: 800 }],
+      isOnlinePayment: false,
+      discount: 200,
+      requestId: 'sale-fifo-001'
+    });
+    assert.equal(sale1.success, true);
+
+    const fishRow = dbMod
+      .getDb()
+      .prepare('SELECT quantity, purchase_price FROM fish_inventory WHERE id = ?')
+      .get(fishId);
+    assert.equal(fishRow.quantity, 10);
+    assert.equal(fishRow.purchase_price, 700);
+
+    const saleRow = dbMod
+      .getDb()
+      .prepare('SELECT purchase_price FROM sales WHERE invoice_id = ?')
+      .get(sale1.data.invoiceId);
+    assert.equal(saleRow.purchase_price, 500);
+
+    // Dashboard, Inventory list, and Inventory Report all agree on FIFO value (7000)
+    const dash = (await ipc.invoke('get-dashboard-stats', senderEvent)).data;
+    const invRep = (await ipc.invoke('get-inventory-report', senderEvent)).data;
+    assert.equal(dash.inventoryValue, 7000);
+    assert.equal(invRep.totalValue, 7000);
+    assert.equal(invRep.items[0].item_value, 7000);
+
+    // Next restock of 10kg @ 700 keeps WAC at exact 700 (no drift)
+    const r3 = await ipc.invoke(
+      'restock-fish',
+      senderEvent,
+      fishId,
+      10,
+      700,
+      supId,
+      'rst-fifo-003'
+    );
+    assert.equal(r3.success, true);
+    assert.equal(r3.data.newPurchasePrice, 700);
+
+    // Sales trends and product performance summary reflect post-discount invoice totals (7800 / 2800)
+    const trends = (await ipc.invoke('get-sales-trends', senderEvent, '30')).data;
+    assert.equal(trends.currentPeriod.revenue, 7800);
+    assert.equal(trends.currentPeriod.profit, 2800);
+    assert.equal(trends.dailyTrends[0].revenue, 7800);
+    assert.equal(trends.dailyTrends[0].profit, 2800);
+    assert.equal(trends.weeklyTrends[0].revenue, 7800);
+    assert.equal(trends.weeklyTrends[0].profit, 2800);
+
+    const perf1 = (await ipc.invoke('get-product-performance', senderEvent, 'all')).data;
+    assert.equal(perf1.summary.total_revenue, 7800);
+    assert.equal(perf1.summary.total_profit, 2800);
+
+    // Rename fish and sell again -> merged into a single row under the updated name
+    await ipc.invoke('update-fish', senderEvent, fishId, { name: 'Rahu Fresh' });
+    await ipc.invoke('record-transaction', senderEvent, {
+      items: [{ fish_id: fishId, quantity: 2, selling_price: 900 }],
+      isOnlinePayment: false,
+      discount: 0,
+      requestId: 'sale-fifo-002'
+    });
+
+    const perf2 = (await ipc.invoke('get-product-performance', senderEvent, 'all')).data;
+    assert.equal(perf2.summary.unique_products_sold, 1);
+    assert.equal(perf2.products.length, 1);
+    assert.equal(perf2.products[0].fish_id, fishId);
+    assert.equal(perf2.products[0].fish_name, 'Rahu Fresh');
+    assert.equal(perf2.products[0].total_quantity_sold, 12);
+  });
 });
 
 describe('Backup-verified legacy DB migrations & maintenance-mode safety', () => {
@@ -427,6 +510,17 @@ describe('Backup-verified legacy DB migrations & maintenance-mode safety', () =>
     assert.equal(dbMod.isMaintenanceMode(), false);
     assert.ok(health.backupCreated && fs.existsSync(health.backupCreated));
     assert.equal(health.legacyUnparseablePhones.length, 1);
+
+    // Pre-migration backup must reflect the unmodified v0 schema (before createBaseSchema/migrations)
+    const backupConn = new Database(health.backupCreated, { readonly: true });
+    try {
+      const backupHasIdempotency = backupConn
+        .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='idempotency_keys'")
+        .get();
+      assert.equal(backupHasIdempotency, undefined);
+    } finally {
+      backupConn.close();
+    }
 
     const db = dbMod.getDb();
     assert.equal(

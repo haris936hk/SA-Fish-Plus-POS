@@ -43,6 +43,12 @@ import { useValidationConfig } from '../hooks/useValidationConfig';
 import { formatCurrency } from '../utils/stockStatus';
 import { validateTransactionPayload } from '../utils/validation';
 import { translateError } from '../utils/errorMessages';
+import {
+  fromPaisa,
+  multiplyUnitsByPaisa,
+  toPaisa,
+  toQuantityUnits
+} from '../../../shared/validation/index.mjs';
 import PageHeader from './PageHeader';
 import DataTable from './DataTable';
 import ReceiptPrinterSettings from './ReceiptPrinterSettings';
@@ -111,11 +117,6 @@ export default function Sales() {
     }
 
     const unitMap = new Map(cart.map((item) => [item.id, item.unit_type || 'kg']));
-    const subtotal = cart.reduce(
-      (sum, item) => sum + Number(item.quantity || 0) * Number(item.selling_price || 0),
-      0
-    );
-    const candidateDiscount = Number(discount) || 0;
     const validationResult = validateTransactionPayload(
       {
         items: cart.map((item) => ({
@@ -124,7 +125,7 @@ export default function Sales() {
           selling_price: Number(item.selling_price)
         })),
         isOnlinePayment: false,
-        discount: candidateDiscount > subtotal ? candidateDiscount : Math.max(0, candidateDiscount)
+        discount: Number(discount) || 0
       },
       validationConfig,
       { unitTypesByFishId: unitMap }
@@ -288,51 +289,64 @@ export default function Sales() {
       return;
     }
 
+    const existingItem = cart.find((item) => item.id === fish.id);
+    const currentQtyInCart = existingItem ? Number(existingItem.quantity) || 0 : 0;
+    const remainingStock = Number((fish.quantity - currentQtyInCart).toFixed(3));
+
+    if (remainingStock <= 0) {
+      showWarning(t('sales.insufficientStock', { name: getDisplayName(fish), max: fish.quantity }));
+      return;
+    }
+
+    const increment = Math.min(1, remainingStock);
+
     setCart((prevCart) => {
       const existingIndex = prevCart.findIndex((item) => item.id === fish.id);
-
-      // Check Stock Limit
-      const currentQtyInCart = existingIndex >= 0 ? prevCart[existingIndex].quantity : 0;
-      if (currentQtyInCart + 1 > fish.quantity) {
-        showWarning(
-          t('sales.insufficientStock', { name: getDisplayName(fish), max: fish.quantity })
-        );
-        return prevCart;
-      }
-
       if (existingIndex >= 0) {
+        const prevQty = Number(prevCart[existingIndex].quantity) || 0;
+        const nextQty = Number(Math.min(fish.quantity, prevQty + increment).toFixed(3));
+        if (nextQty <= prevQty) return prevCart;
         const newCart = [...prevCart];
-        const activePrice =
-          newCart[existingIndex].selling_price === ''
-            ? 0
-            : Number(newCart[existingIndex].selling_price);
-        newCart[existingIndex] = {
-          ...newCart[existingIndex],
-          quantity: newCart[existingIndex].quantity + 1,
-          total: (newCart[existingIndex].quantity + 1) * activePrice
-        };
+        newCart[existingIndex] = { ...newCart[existingIndex], quantity: nextQty };
         return newCart;
-      } else {
-        return [
-          ...prevCart,
-          {
-            ...fish,
-            selling_price: '',
-            quantity: 1,
-            total: 0
-          }
-        ];
       }
+
+      return [
+        ...prevCart,
+        {
+          ...fish,
+          selling_price: '',
+          quantity: increment
+        }
+      ];
     });
     setSearchQuery('');
     searchInputRef.current?.focus({ preventScroll: true });
   };
 
   const removeFromCart = (id) => {
+    if (cart.length === 1) setDiscount(0);
     setCart((prev) => prev.filter((item) => item.id !== id));
   };
 
   const setItemQuantity = (id, quantity) => {
+    const fish = fishMap.get(id);
+    let clampedWarningName = null;
+
+    if (typeof quantity === 'number' && !isNaN(quantity) && fish && quantity > fish.quantity) {
+      const existing = cart.find((item) => item.id === id);
+      clampedWarningName = existing ? getDisplayName(existing) : getDisplayName(fish);
+    }
+
+    if (clampedWarningName) {
+      showWarning(
+        t('sales.maxStockReached', {
+          name: clampedWarningName,
+          available: fish.quantity
+        })
+      );
+    }
+
     setCart((prevCart) => {
       return prevCart.map((item) => {
         if (item.id === id) {
@@ -341,40 +355,14 @@ export default function Sales() {
 
           // Only enforce bounds if it's a valid number
           if (typeof newQty === 'number' && !isNaN(newQty)) {
-            if (newQty <= 0) newQty = 1; // Minimum 1
-
-            // Validate against stock
-            const fish = fishMap.get(id); // O(1) lookup
-
-            // If we have the fish info, check limit
-            if (fish) {
-              if (newQty > fish.quantity) {
-                showWarning(
-                  t('sales.maxStockReached', {
-                    name: getDisplayName(item),
-                    available: fish.quantity
-                  })
-                );
-                newQty = fish.quantity;
-              }
+            if (newQty <= 0) {
+              newQty = fish ? Math.min(1, fish.quantity) : 1;
+            } else if (fish && newQty > fish.quantity) {
+              newQty = fish.quantity;
             }
           }
 
-          const activePrice = item.selling_price === '' ? 0 : Number(item.selling_price);
-
-          // We only update total if it's a real number
-          const validQty = typeof newQty === 'number' && !isNaN(newQty) ? newQty : item.quantity;
-
-          // Fallback positive check (double safety)
-          if (validQty <= 0) {
-            return item;
-          }
-
-          return {
-            ...item,
-            quantity: newQty,
-            total: validQty * activePrice
-          };
+          return newQty === 0 ? item : { ...item, quantity: newQty };
         }
         return item;
       });
@@ -382,23 +370,10 @@ export default function Sales() {
   };
 
   const setItemPrice = (id, val) => {
-    setCart((prevCart) => {
-      return prevCart.map((item) => {
-        if (item.id === id) {
-          const parsedPrice = val === '' ? '' : Math.max(0, Number(val));
-          const activePrice = parsedPrice === '' ? 0 : parsedPrice;
-
-          if (parsedPrice < 0) return item;
-
-          return {
-            ...item,
-            selling_price: parsedPrice,
-            total: item.quantity * activePrice
-          };
-        }
-        return item;
-      });
-    });
+    const sellingPrice = val === '' ? '' : Math.max(0, Number(val));
+    setCart((prevCart) =>
+      prevCart.map((item) => (item.id === id ? { ...item, selling_price: sellingPrice } : item))
+    );
   };
 
   const clearCart = () => {
@@ -407,6 +382,7 @@ export default function Sales() {
 
   const confirmClearCart = () => {
     setCart([]);
+    setDiscount(0);
     setClearCartModalOpen(false);
     // Use timeout to ensure modal closing animation doesn't steal focus back
     setTimeout(() => {
@@ -416,10 +392,28 @@ export default function Sales() {
 
   // ==================== CALCULATIONS ====================
   const totals = useMemo(() => {
-    const subtotal = cart.reduce((sum, item) => sum + item.total, 0);
-    const safeDiscount = Math.min(Math.max(Number(discount) || 0, 0), subtotal);
-    return { subtotal, discount: safeDiscount, grandTotal: subtotal - safeDiscount };
-  }, [cart, discount]);
+    const lineTotals = new Map();
+    let subtotalPaisa = 0;
+    for (const item of cart) {
+      const quantity = Number(item.quantity);
+      const price = Number(item.selling_price);
+      const unitType = item.unit_type || 'kg';
+      const linePaisa =
+        quantity <= validationConfig.maxQuantity && price <= validationConfig.maxPrice
+          ? multiplyUnitsByPaisa(toQuantityUnits(quantity, unitType), toPaisa(price), unitType)
+          : 0;
+      lineTotals.set(item.id, fromPaisa(linePaisa));
+      subtotalPaisa += linePaisa;
+    }
+
+    const discountPaisa = Math.min(Math.max(toPaisa(discount), 0), subtotalPaisa);
+    return {
+      lineTotals,
+      subtotal: fromPaisa(subtotalPaisa),
+      discount: fromPaisa(discountPaisa),
+      grandTotal: fromPaisa(subtotalPaisa - discountPaisa)
+    };
+  }, [cart, discount, validationConfig]);
 
   // ==================== CHECKOUT ====================
 
@@ -743,7 +737,7 @@ export default function Sales() {
                     </Table.Td>
                     <Table.Td className="pos-cell-number" fw={700}>
                       <bdi dir="ltr" className="pos-number">
-                        {formatCurrency(item.total)}
+                        {formatCurrency(totals.lineTotals.get(item.id))}
                       </bdi>
                     </Table.Td>
                     <Table.Td className="pos-cell-center">

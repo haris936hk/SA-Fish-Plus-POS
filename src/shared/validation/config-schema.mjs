@@ -9,6 +9,7 @@ import {
   assertSafePayloadStructure,
   rejectUnknownKeys,
   validateNormalizedString,
+  validatePrinterDeviceName,
   validateCalendarDate
 } from './primitives.mjs';
 
@@ -376,9 +377,8 @@ function validateReceiptPrinterSection(section, fieldErrors) {
     return null;
   }
 
-  const deviceRes = validateNormalizedString(section.deviceName ?? '', {
+  const deviceRes = validatePrinterDeviceName(section.deviceName ?? '', {
     field: 'Printer Name',
-    required: false,
     maxLength: 255
   });
   if (!deviceRes.ok) addFieldError(fieldErrors, 'receiptPrinter.deviceName', deviceRes.issue);
