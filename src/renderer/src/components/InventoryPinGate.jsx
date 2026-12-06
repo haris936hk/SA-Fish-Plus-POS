@@ -20,7 +20,8 @@ import { IconAlertTriangle, IconKey, IconLock } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import { useElectron } from '../hooks/useElectron';
 import { useNotification } from '../hooks/useNotification';
-import { translateError, translateFieldErrors } from '../utils/errorMessages';
+import { translateError, translateFieldErrors, isAuthRequiredError } from '../utils/errorMessages';
+import { ERROR_CODES } from '../../../shared/validation/index.mjs';
 
 export function InventoryPinGate({ onAuthorized, compact = false }) {
   const { t } = useTranslation();
@@ -366,7 +367,7 @@ export function InventoryPinGate({ onAuthorized, compact = false }) {
   );
 }
 
-export function ChangePinModal({ opened, onClose }) {
+export function ChangePinModal({ opened, onClose, onSessionInvalidated }) {
   const { t } = useTranslation();
   const electron = useElectron();
   const { showSuccess } = useNotification();
@@ -401,6 +402,12 @@ export function ChangePinModal({ opened, onClose }) {
       if (res?.success) {
         showSuccess(t('inventory.pin.changeSuccess'));
         handleClose();
+      } else if (
+        typeof onSessionInvalidated === 'function' &&
+        (isAuthRequiredError(res) || res?.code === ERROR_CODES.PIN_RATE_LIMITED)
+      ) {
+        handleClose();
+        onSessionInvalidated(res);
       } else {
         setFieldErrors(translateFieldErrors(res?.fieldErrors, t));
         setErrorMessage(translateError(res, t));

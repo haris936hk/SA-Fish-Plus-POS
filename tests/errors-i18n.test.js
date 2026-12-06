@@ -89,6 +89,35 @@ describe('Structured error contract & EN/UR i18n parity', () => {
     }
   });
 
+  it('defines every static renderer t() key in both en.json and ur.json', () => {
+    const enFlat = flattenKeys(en);
+    const urFlat = flattenKeys(ur);
+    const rendererDir = path.join(__dirname, '../src/renderer/src');
+
+    const collectJsFiles = (dir) => {
+      const files = [];
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) files.push(...collectJsFiles(full));
+        else if (/\.(js|jsx)$/.test(entry.name)) files.push(full);
+      }
+      return files;
+    };
+
+    const missing = [];
+    for (const file of collectJsFiles(rendererDir)) {
+      const source = fs.readFileSync(file, 'utf8');
+      for (const match of source.matchAll(/\bt\(\s*['"]([a-zA-Z0-9_.]+)['"]/g)) {
+        const key = match[1];
+        if (!Object.hasOwn(enFlat, key) || !Object.hasOwn(urFlat, key)) {
+          missing.push(`${path.relative(rendererDir, file)}: ${key}`);
+        }
+      }
+    }
+
+    assert.deepEqual(missing, [], `Missing renderer translation keys:\n${missing.join('\n')}`);
+  });
+
   it('builds serializable error envelopes with nested indexed fieldErrors and multi-issue support', () => {
     const fieldErrors = {};
     addFieldError(

@@ -366,7 +366,7 @@ export default function Reports() {
                   value={selectedDate}
                   onChange={handleDateChange}
                   valueFormat="YYYY-MM-DD"
-                  maxDate={new Date()}
+                  maxDate={getBusinessDateString()}
                   leftSection={<IconCalendar size={16} />}
                   style={{ width: 200 }}
                 />
@@ -863,7 +863,7 @@ export default function Reports() {
                                 <bdi dir="ltr">{formatCurrency(product.total_profit)}</bdi>
                               </Table.Td>
                               <Table.Td className="pos-cell-number">
-                                {product.avg_quantity_per_sale?.toFixed(2)}
+                                <bdi dir="ltr">{formatCurrency(product.avg_sale_amount || 0)}</bdi>
                               </Table.Td>
                               <Table.Td className="pos-cell-number">
                                 {product.transaction_count}

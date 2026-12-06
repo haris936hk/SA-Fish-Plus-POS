@@ -12,6 +12,7 @@
         "yes": "Yes",
         "no": "No",
         "close": "Close",
+        "open": "Open",
         "actions": "Actions",
         "status": "Status",
         "error": "Error",
@@ -190,6 +191,9 @@
         "restocksColumn": "Restocks",
         "totalSpent": "Total Spent",
         "lastRestock": "Last Restock"
+    },
+    "suppliers": {
+        "title": "Suppliers"
     },
     "sales": {
         "title": "Sales",

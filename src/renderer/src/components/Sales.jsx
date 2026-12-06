@@ -350,27 +350,44 @@ export default function Sales() {
     setCart((prevCart) => {
       return prevCart.map((item) => {
         if (item.id === id) {
-          // Allow intermediate decimal typing states by ignoring strict parses temporarily
+          // Allow intermediate decimal typing states (including leading '0' for '0.5')
           let newQty = quantity;
 
-          // Only enforce bounds if it's a valid number
           if (typeof newQty === 'number' && !isNaN(newQty)) {
-            if (newQty <= 0) {
-              newQty = fish ? Math.min(1, fish.quantity) : 1;
+            if (newQty < 0) {
+              newQty = 0;
             } else if (fish && newQty > fish.quantity) {
               newQty = fish.quantity;
             }
           }
 
-          return newQty === 0 ? item : { ...item, quantity: newQty };
+          return { ...item, quantity: newQty };
         }
         return item;
       });
     });
   };
 
+  const normalizeItemQuantity = (id) => {
+    const fish = fishMap.get(id);
+    setCart((prevCart) =>
+      prevCart.map((item) => {
+        if (item.id !== id) return item;
+        const parsed = Number(item.quantity);
+        if (!Number.isFinite(parsed) || parsed <= 0) {
+          return { ...item, quantity: fish ? Math.min(1, fish.quantity) : 1 };
+        }
+        if (fish && parsed > fish.quantity) {
+          return { ...item, quantity: fish.quantity };
+        }
+        return item;
+      })
+    );
+  };
+
   const setItemPrice = (id, val) => {
-    const sellingPrice = val === '' ? '' : Math.max(0, Number(val));
+    const num = Number(val);
+    const sellingPrice = val === '' || !Number.isFinite(num) ? '' : Math.max(0, num);
     setCart((prevCart) =>
       prevCart.map((item) => (item.id === id ? { ...item, selling_price: sellingPrice } : item))
     );
@@ -414,6 +431,23 @@ export default function Sales() {
       grandTotal: fromPaisa(subtotalPaisa - discountPaisa)
     };
   }, [cart, discount, validationConfig]);
+
+  useEffect(() => {
+    const numericDiscount = Number(discount);
+    if (discount !== '' && Number.isFinite(numericDiscount) && numericDiscount > totals.subtotal) {
+      setDiscount(Math.floor(totals.subtotal));
+    }
+  }, [discount, totals.subtotal]);
+
+  const handleDiscountChange = (val) => {
+    if (val === '') {
+      setDiscount('');
+      return;
+    }
+    const num = Number(val);
+    if (!Number.isFinite(num)) return;
+    setDiscount(Math.min(Math.max(0, num), Math.floor(totals.subtotal)));
+  };
 
   // ==================== CHECKOUT ====================
 
@@ -708,6 +742,7 @@ export default function Sales() {
                         size="sm"
                         min={0}
                         allowDecimal={false}
+                        allowNegative={false}
                         hideControls
                         className="input-center sales-cart-input"
                       />
@@ -724,6 +759,7 @@ export default function Sales() {
                       <NumberInput
                         value={item.quantity}
                         onChange={(value) => setItemQuantity(item.id, value)}
+                        onBlur={() => normalizeItemQuantity(item.id)}
                         aria-label={quantityLabel + ' · ' + item.name}
                         size="sm"
                         min={validationConfig.minQuantity}
@@ -731,6 +767,7 @@ export default function Sales() {
                         decimalScale={3}
                         max={validationConfig.maxQuantity}
                         allowDecimal
+                        allowNegative={false}
                         hideControls
                         className="input-center sales-cart-input"
                       />
@@ -774,11 +811,12 @@ export default function Sales() {
                 <NumberInput
                   id="sales-discount"
                   value={discount}
-                  onChange={setDiscount}
+                  onChange={handleDiscountChange}
                   size="sm"
                   min={0}
                   max={totals.subtotal}
                   allowDecimal={false}
+                  allowNegative={false}
                   hideControls
                   w={96}
                   placeholder="0"

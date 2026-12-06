@@ -16,6 +16,9 @@ i18n
       en: { translation: en },
       ur: { translation: ur }
     },
+    supportedLngs: ['en', 'ur'],
+    nonExplicitSupportedLngs: true,
+    load: 'languageOnly',
     fallbackLng: 'en',
     debug: import.meta.env.DEV,
     interpolation: {

@@ -8,6 +8,7 @@ const dbMod = require('../src/main/database');
 const configMod = require('../src/main/config');
 const logger = require('../src/main/logger');
 const { registerIpcHandlers } = require('../src/main/ipc-handlers');
+const { generateReceiptHtml } = require('../src/main/receipt-template');
 const { createInventoryAuthManager } = require('../src/main/inventory-auth');
 const { createFileAccessManager } = require('../src/main/file-access');
 const { ERROR_CODES } = require('../src/shared/validation/index.mjs');
@@ -380,6 +381,10 @@ describe('Database migrations, integrity & real IPC handler integration', () => 
       requestId: 'sale-fifo-001'
     });
     assert.equal(sale1.success, true);
+    dbMod
+      .getDb()
+      .prepare('UPDATE invoices SET created_at = ? WHERE id = ?')
+      .run('2026-06-16 08:00:00', sale1.data.invoiceId);
 
     const fishRow = dbMod
       .getDb()
@@ -426,6 +431,9 @@ describe('Database migrations, integrity & real IPC handler integration', () => 
     const perf1 = (await ipc.invoke('get-product-performance', senderEvent, 'all')).data;
     assert.equal(perf1.summary.total_revenue, 7800);
     assert.equal(perf1.summary.total_profit, 2800);
+    assert.equal(perf1.products[0].total_revenue, 7800);
+    assert.equal(perf1.products[0].total_profit, 2800);
+    assert.equal(trends.topProducts[0].revenue, 7800);
 
     // Rename fish and sell again -> merged into a single row under the updated name
     await ipc.invoke('update-fish', senderEvent, fishId, { name: 'Rahu Fresh' });
@@ -443,6 +451,253 @@ describe('Database migrations, integrity & real IPC handler integration', () => 
     assert.equal(perf2.products[0].fish_name, 'Rahu Fresh');
     assert.equal(perf2.products[0].total_quantity_sold, 12);
   });
+
+  it('allocates multi-product discounts down to the paisa in reports, rankings, and CSV', async () => {
+    await unlockInventory();
+    const supplier = await ipc.invoke('add-supplier', senderEvent, { name: 'Coastal Supply' });
+    const fish = [];
+    for (const name of ['Rohu', 'Surmai']) {
+      const added = await ipc.invoke('add-fish', senderEvent, { name });
+      fish.push(added.data.id);
+      assert.equal(
+        (await ipc.invoke('restock-fish', senderEvent, added.data.id, 1, 500, supplier.data.id))
+          .success,
+        true
+      );
+    }
+    const sale = await ipc.invoke('record-transaction', senderEvent, {
+      items: fish.map((fish_id) => ({ fish_id, quantity: 1, selling_price: 1000 })),
+      discount: 0.01
+    });
+    assert.equal(sale.success, true);
+    dbMod
+      .getDb()
+      .prepare('UPDATE invoices SET created_at = ? WHERE id = ?')
+      .run('2026-06-16 08:00:00', sale.data.invoiceId);
+
+    const report = await ipc.invoke('get-product-performance', senderEvent, 'week');
+    assert.equal(report.success, true);
+    assert.equal(report.data.summary.total_revenue, 1999.99);
+    assert.equal(report.data.summary.total_profit, 999.99);
+    assert.deepEqual(
+      report.data.products.map(({ fish_name, total_revenue, total_profit }) => [
+        fish_name,
+        total_revenue,
+        total_profit
+      ]),
+      [
+        ['Surmai', 1000, 500],
+        ['Rohu', 999.99, 499.99]
+      ]
+    );
+    const trends = await ipc.invoke('get-sales-trends', senderEvent, '7');
+    assert.deepEqual(
+      trends.data.topProducts.map(({ fish_name, revenue }) => [fish_name, revenue]),
+      [
+        ['Surmai', 1000],
+        ['Rohu', 999.99]
+      ]
+    );
+    const exported = await ipc.invoke('export-csv', senderEvent, 'performance', null, 'week');
+    assert.equal(exported.success, true);
+    assert.match(fs.readFileSync(exportTargetPath, 'utf8'), /"Rohu",1,999\.99,499\.99,/);
+
+    // Old versions could store invoice amounts with fractions of a paisa.
+    const db = dbMod.getDb();
+    const insertInvoice = db.prepare(
+      `INSERT INTO invoices (invoice_number, total_amount, total_profit, discount, created_at)
+       VALUES (?, 99.004, 19.004, 1, '2026-06-16 08:00:01')`
+    );
+    const insertLine = db.prepare(
+      `INSERT INTO sales (invoice_id, fish_id, fish_name, quantity, unit_price,
+                          purchase_price, total_amount, profit)
+       VALUES (?, ?, 'Rohu', 1, 100.004, 80, 100.004, 20.004)`
+    );
+    for (const number of ['Legacy-1', 'Legacy-2']) {
+      insertLine.run(insertInvoice.run(number).lastInsertRowid, fish[0]);
+    }
+    const withLegacy = (await ipc.invoke('get-product-performance', senderEvent, 'week')).data;
+    assert.equal(withLegacy.summary.total_revenue, 2197.99);
+    assert.equal(withLegacy.summary.total_profit, 1037.99);
+    const rohu = withLegacy.products.find(({ fish_id }) => fish_id === fish[0]);
+    assert.equal(rohu.total_revenue, 1197.99);
+    assert.equal(rohu.total_profit, 537.99);
+  });
+
+  it('preserves the value and original cost of legacy stock across restocks and sales', async () => {
+    await unlockInventory();
+    const db = dbMod.getDb();
+    const { lastInsertRowid: fishId } = db
+      .prepare(
+        "INSERT INTO fish_inventory (name, quantity, purchase_price) VALUES ('Legacy Rohu', 10, 500)"
+      )
+      .run();
+    const supplier = await ipc.invoke('add-supplier', senderEvent, { name: 'Coastal Supply' });
+
+    async function assertInventoryValue(value) {
+      const dashboard = await ipc.invoke('get-dashboard-stats', senderEvent);
+      const inventory = await ipc.invoke('get-all-fish', senderEvent);
+      const search = await ipc.invoke('search-fish', senderEvent, 'Legacy');
+      const report = await ipc.invoke('get-inventory-report', senderEvent);
+      assert.equal(dashboard.data.inventoryValue, value);
+      assert.equal(inventory.data.totalValue, value);
+      assert.equal(inventory.data.items[0].fifo_value, value);
+      assert.equal(search.data.totalValue, value);
+      assert.equal(search.data.items[0].fifo_value, value);
+      assert.equal(report.data.totalValue, value);
+      assert.equal(report.data.items[0].item_value, value);
+    }
+
+    await assertInventoryValue(5000);
+    const restock = await ipc.invoke(
+      'restock-fish',
+      senderEvent,
+      fishId,
+      10,
+      700,
+      supplier.data.id
+    );
+    assert.equal(restock.success, true);
+    assert.equal(restock.data.newPurchasePrice, 600);
+    await assertInventoryValue(12000);
+    const exported = await ipc.invoke('export-csv', senderEvent, 'inventory');
+    assert.equal(exported.success, true);
+    assert.match(fs.readFileSync(exportTargetPath, 'utf8'), /"Legacy Rohu",20,"kg",600,12000,/);
+
+    dbMod.closeDatabase();
+    await dbMod.initializeDatabase(dbPath);
+    await assertInventoryValue(12000);
+
+    const trackedSale = await ipc.invoke('record-transaction', senderEvent, {
+      items: [{ fish_id: fishId, quantity: 10, selling_price: 900 }]
+    });
+    assert.equal(trackedSale.success, true);
+    await assertInventoryValue(5000);
+    const legacySale = await ipc.invoke('record-transaction', senderEvent, {
+      items: [{ fish_id: fishId, quantity: 10, selling_price: 900 }]
+    });
+    assert.equal(legacySale.success, true);
+    const line = dbMod
+      .getDb()
+      .prepare('SELECT purchase_price, profit FROM sales WHERE invoice_id = ?')
+      .get(legacySale.data.invoiceId);
+    assert.equal(line.purchase_price, 500);
+    assert.equal(line.profit, 4000);
+    await assertInventoryValue(0);
+  });
+
+  it('conserves fractional FIFO cost and exports line cost and receipt weight', async () => {
+    await unlockInventory();
+    const db = dbMod.getDb();
+    const supplier = await ipc.invoke('add-supplier', senderEvent, { name: 'Coastal Supply' });
+    const split = await ipc.invoke('add-fish', senderEvent, { name: 'Split Rohu' });
+    const mixed = await ipc.invoke('add-fish', senderEvent, { name: 'Mixed Rohu' });
+
+    async function restock(id, quantity, unitPrice) {
+      const result = await ipc.invoke(
+        'restock-fish',
+        senderEvent,
+        id,
+        quantity,
+        unitPrice,
+        supplier.data.id
+      );
+      assert.equal(result.success, true);
+    }
+
+    async function sell(id, quantity) {
+      const result = await ipc.invoke('record-transaction', senderEvent, {
+        items: [{ fish_id: id, quantity, selling_price: 800 }]
+      });
+      assert.equal(result.success, true);
+      return result.data.invoiceId;
+    }
+
+    await restock(split.data.id, 1, 599.99);
+    await sell(split.data.id, 0.5);
+    assert.equal((await ipc.invoke('get-inventory-report', senderEvent)).data.totalValue, 300);
+    await sell(split.data.id, 0.5);
+    const splitCost = db
+      .prepare('SELECT ROUND(SUM(total_amount - profit), 2) as cost FROM sales WHERE fish_id = ?')
+      .get(split.data.id);
+    assert.equal(splitCost.cost, 599.99);
+
+    await restock(mixed.data.id, 99.975, 500);
+    await restock(mixed.data.id, 0.025, 520);
+    const mixedInvoiceId = await sell(mixed.data.id, 100);
+    db.prepare('UPDATE invoices SET created_at = ? WHERE id = ?').run(
+      '2026-06-16 08:00:00',
+      mixedInvoiceId
+    );
+    for (const [type, date, filter] of [
+      ['daily', '2026-06-16'],
+      ['lifetime', null, 'all'],
+      ['lifetime', null, 'week']
+    ]) {
+      const exported = await ipc.invoke('export-csv', senderEvent, type, date, filter);
+      assert.equal(exported.success, true);
+      const csv = fs.readFileSync(exportTargetPath, 'utf8');
+      assert.match(csv, /"Discount","Line Cost"/);
+      assert.match(
+        csv,
+        /"Mixed Rohu",100,800,80000,29999\.5,500\.01,80000,29999\.5,"No",0,50000\.5/
+      );
+    }
+
+    await restock(split.data.id, 1, 500);
+    const receiptInvoiceId = await sell(split.data.id, 0.125);
+    const invoice = db.prepare('SELECT * FROM invoices WHERE id = ?').get(receiptInvoiceId);
+    const items = db.prepare('SELECT * FROM sales WHERE invoice_id = ?').all(receiptInvoiceId);
+    assert.match(
+      generateReceiptHtml(invoice, items),
+      /<td>0\.125<\/td>\s*<td>800<\/td>\s*<td>100<\/td>/
+    );
+  });
+
+  it('returns consistent threshold-based stock_status in get-all-fish and search-fish matching get-inventory-report', async () => {
+    await unlockInventory();
+    const supplier = await ipc.invoke('add-supplier', senderEvent, { name: 'Status Supplier' });
+
+    const cases = [
+      { name: 'Zero Fish', qty: 0, expected: 'out_of_stock' },
+      { name: 'Crit Fish', qty: 5, expected: 'critical' },
+      { name: 'Low Fish', qty: 10, expected: 'low' },
+      { name: 'Adequate Fish', qty: 25, expected: 'adequate' },
+      { name: 'Good Fish', qty: 50, expected: 'good' }
+    ];
+
+    for (const c of cases) {
+      const added = await ipc.invoke('add-fish', senderEvent, { name: c.name });
+      assert.equal(added.success, true);
+      if (c.qty > 0) {
+        const restocked = await ipc.invoke(
+          'restock-fish',
+          senderEvent,
+          added.data.id,
+          c.qty,
+          400,
+          supplier.data.id
+        );
+        assert.equal(restocked.success, true);
+      }
+    }
+
+    const allFish = await ipc.invoke('get-all-fish', senderEvent, 1, 50);
+    const report = await ipc.invoke('get-inventory-report', senderEvent);
+    assert.equal(allFish.success, true);
+    assert.equal(report.success, true);
+
+    for (const c of cases) {
+      const fromList = allFish.data.items.find((i) => i.name === c.name);
+      const fromReport = report.data.items.find((i) => i.name === c.name);
+      assert.equal(fromList.stock_status, c.expected);
+      assert.equal(fromList.stock_status, fromReport.stock_status);
+
+      const searched = await ipc.invoke('search-fish', senderEvent, c.name, 1, 50);
+      assert.equal(searched.success, true);
+      assert.equal(searched.data.items[0].stock_status, c.expected);
+    }
+  });
 });
 
 describe('Backup-verified legacy DB migrations & maintenance-mode safety', () => {
@@ -457,6 +712,30 @@ describe('Backup-verified legacy DB migrations & maintenance-mode safety', () =>
     dbMod.closeDatabase();
     logger._resetLoggerForTesting(null);
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('upgrades an existing v3 database without changing its stock balances or prices', async () => {
+    const dbPath = path.join(tmpDir, 'v3.db');
+    const oldDb = new Database(dbPath);
+    oldDb.exec(`
+      CREATE TABLE fish_inventory (
+        id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, purchase_price REAL, quantity REAL,
+        unit_type TEXT, created_at DATETIME, updated_at DATETIME
+      );
+      INSERT INTO fish_inventory (id, name, purchase_price, quantity, unit_type)
+      VALUES (1, 'Legacy Rohu', 500, 10, 'kg');
+      PRAGMA user_version = 3;
+    `);
+    oldDb.close();
+
+    const health = await dbMod.initializeDatabase(dbPath);
+    assert.equal(health.schemaVersion, 4);
+    assert.ok(health.backupCreated && fs.existsSync(health.backupCreated));
+    const row = dbMod
+      .getDb()
+      .prepare('SELECT quantity, purchase_price, legacy_purchase_price FROM fish_inventory')
+      .get();
+    assert.deepEqual(row, { quantity: 10, purchase_price: 500, legacy_purchase_price: null });
   });
 
   it('backs up legacy v0 DB, adds suppliers.updated_at, normalizes valid phones, preserves invalid phones, and nulls orphan supplier_id', async () => {
@@ -505,7 +784,7 @@ describe('Backup-verified legacy DB migrations & maintenance-mode safety', () =>
     const health = await dbMod.initializeDatabase(legacyDbPath);
     assert.equal(health.foreignKeysEnabled, true);
     assert.equal(health.integrityOk, true);
-    assert.equal(health.schemaVersion, 3);
+    assert.equal(health.schemaVersion, 4);
     assert.equal(health.unresolvedForeignKeyIssues.length, 0);
     assert.equal(dbMod.isMaintenanceMode(), false);
     assert.ok(health.backupCreated && fs.existsSync(health.backupCreated));

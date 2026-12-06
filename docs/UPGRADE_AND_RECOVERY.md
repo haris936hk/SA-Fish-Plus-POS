@@ -15,11 +15,12 @@
 1. Run the packaged Windows NSIS installer built from `npm run build` (`dist-electron/SAFISH PLUS POS Setup *.exe`).
 2. Launch **SAFISH PLUS POS** after installation finishes.
 3. On first launch after upgrading from an older version:
-   - The application automatically creates and verifies a pre-migration database backup (`fish.db.pre-migration-v0-<timestamp>.bak`) in `%APPDATA%\SAFISH PLUS POS\`.
-   - Versioned migrations (`v1`–`v3`) run automatically before the UI opens:
+   - The application automatically creates and verifies a pre-migration database backup (`fish.db.pre-migration-v<version>-<timestamp>.bak`) in `%APPDATA%\SAFISH PLUS POS\`.
+   - Pending migrations through `v4` run automatically before the UI opens.
      - Adds `suppliers.updated_at` and backfills timestamps.
      - Adds the `idempotency_keys` table for duplicate-sale/restock protection.
      - Normalizes valid formatted supplier phone numbers into canonical compact digits while preserving any legacy unparseable text values untouched.
+     - Adds a separate cost field for legacy stock without FIFO batches.
    - Verify Dashboard KPIs, POS Sales, Suppliers, and Daily Reports load cleanly.
 4. **First-Time Inventory PIN Setup**:
    - The legacy hardcoded PIN (`1234`) has been removed.
@@ -43,7 +44,7 @@
    - Close SAFISH PLUS POS.
    - Reinstall the previous application version.
    - Rename current `fish.db` to `fish.db.aborted-upgrade` (do not delete immediately).
-   - Copy `fish.db.pre-migration-v0-<timestamp>.bak` to `fish.db` and remove stale `fish.db-wal` / `fish.db-shm` files if present.
+   - Copy the backup created immediately before the upgrade to `fish.db` and remove stale `fish.db-wal` / `fish.db-shm` files if present.
    - Launch the previous version and confirm records match.
 2. **If transactions WERE recorded after the upgrade**:
    - **Before rolling back**, export Daily Sales / Sales History / Supplier CSVs and copy the current `fish.db` to a separate archive folder (`fish.db.post-upgrade-<date>`).

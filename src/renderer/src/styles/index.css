@@ -1,8 +1,5 @@
 @import 'tailwindcss';
 
-/* Import Noto Sans Arabic for Urdu language support - Naskh style with standard metrics */
-@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap');
-
 * {
   margin: 0;
   padding: 0;

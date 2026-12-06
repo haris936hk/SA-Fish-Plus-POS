@@ -55,7 +55,14 @@ export default function ReceiptPrinterSettings({ onOpenChange }) {
   const save = async (event) => {
     event.preventDefault();
     if (!settings || saving) return;
-    const preCheck = validateReceiptPrinterSettings(settings);
+    const normalizedSettings = {
+      ...settings,
+      printableWidth:
+        settings.printableWidth === '' || settings.printableWidth === null
+          ? undefined
+          : Number(settings.printableWidth)
+    };
+    const preCheck = validateReceiptPrinterSettings(normalizedSettings);
     if (!preCheck.success) {
       setError(translateError(preCheck, t, 'receipt.errors.invalidSettings'));
       return;

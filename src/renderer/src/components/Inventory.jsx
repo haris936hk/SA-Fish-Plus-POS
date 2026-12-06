@@ -103,16 +103,36 @@ export default function Inventory() {
 
   const getDisplayName = (item) => item.name;
 
+  const resetLockState = useCallback(() => {
+    inventoryRequestRef.current += 1;
+    restockRequestIdRef.current = null;
+    setLoading(false);
+    setIsAuthorized(false);
+    setItems([]);
+    setModalOpened(false);
+    setEditingFish(null);
+    setRestockModalOpened(false);
+    setStockingFish(null);
+    setChangePinOpened(false);
+  }, []);
+
+  const handleSessionInvalidated = useCallback(
+    (result) => {
+      resetLockState();
+      showWarning(translateError(result, t));
+    },
+    [resetLockState, showWarning, t]
+  );
+
   const handleAuthFailure = useCallback(
     (result) => {
       if (isAuthRequiredError(result)) {
-        setIsAuthorized(false);
-        showWarning(translateError(result, t));
+        handleSessionInvalidated(result);
         return true;
       }
       return false;
     },
-    [showWarning, t]
+    [handleSessionInvalidated]
   );
 
   const loadSuppliers = useCallback(async () => {
@@ -174,10 +194,7 @@ export default function Inventory() {
 
   const handleLock = async () => {
     await electron.lockInventory();
-    inventoryRequestRef.current += 1;
-    setLoading(false);
-    setIsAuthorized(false);
-    setItems([]);
+    resetLockState();
     showInfo(t('inventory.pin.lockedNotice'));
   };
 
@@ -299,8 +316,8 @@ export default function Inventory() {
     }
   };
 
-  const StockBadge = ({ quantity }) => {
-    const status = getStockStatus(quantity);
+  const StockBadge = ({ quantity, status: reportStatus }) => {
+    const status = getStockStatus(quantity, reportStatus);
     return (
       <Badge color={status.color} variant={status.variant} size="sm">
         {t(`inventory.stockStatus.${status.key}`, { defaultValue: status.label })}
@@ -415,7 +432,7 @@ export default function Inventory() {
                     <bdi dir="ltr">{Number(fish.quantity).toFixed(2)}</bdi> {t('units.kg')}
                   </Table.Td>
                   <Table.Td>
-                    <StockBadge quantity={fish.quantity} />
+                    <StockBadge quantity={fish.quantity} status={fish.stock_status} />
                   </Table.Td>
                   <Table.Td className="pos-cell-number">
                     <bdi dir="ltr">{formatCurrency(fish.fifo_value)}</bdi>
@@ -589,7 +606,11 @@ export default function Inventory() {
         </form>
       </Modal>
 
-      <ChangePinModal opened={changePinOpened} onClose={() => setChangePinOpened(false)} />
+      <ChangePinModal
+        opened={changePinOpened}
+        onClose={() => setChangePinOpened(false)}
+        onSessionInvalidated={handleSessionInvalidated}
+      />
     </div>
   );
 }

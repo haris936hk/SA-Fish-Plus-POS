@@ -17,8 +17,10 @@ import '@mantine/dates/styles.css';
 import './styles/index.css';
 import './styles/pos.css';
 
-// Get initial direction from i18n
+// Get initial direction from i18n and sync document attributes before first paint
 const initialDirection = i18n.dir(i18n.language);
+document.documentElement.dir = initialDirection;
+document.documentElement.lang = i18n.resolvedLanguage || i18n.language;
 
 // Custom theme for professional appearance
 // Font family is set dynamically based on language direction
@@ -82,16 +84,12 @@ function Root() {
   const [direction, setDirection] = React.useState(initialDirection);
 
   React.useEffect(() => {
-    // Set initial direction on document
-    document.documentElement.dir = direction;
-    document.documentElement.lang = i18n.language;
-
     // Listen for language changes
     const handleLanguageChange = (lng) => {
       const newDir = i18n.dir(lng);
       setDirection(newDir);
       document.documentElement.dir = newDir;
-      document.documentElement.lang = lng;
+      document.documentElement.lang = i18n.resolvedLanguage || lng;
     };
 
     i18n.on('languageChanged', handleLanguageChange);
@@ -99,11 +97,11 @@ function Root() {
     return () => {
       i18n.off('languageChanged', handleLanguageChange);
     };
-  }, [direction]);
+  }, []);
 
   return (
     <I18nextProvider i18n={i18n}>
-      <DirectionProvider direction={direction}>
+      <DirectionProvider initialDirection={initialDirection}>
         <MantineProvider theme={theme} defaultColorScheme="light">
           <DatesProvider>
             <ModalsProvider modalProps={{ centered: true }}>

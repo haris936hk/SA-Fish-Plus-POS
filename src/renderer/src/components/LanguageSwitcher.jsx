@@ -8,6 +8,9 @@ import { useTranslation } from 'react-i18next';
 export default function LanguageSwitcher() {
   const { i18n, t } = useTranslation();
 
+  const currentLanguage =
+    i18n.resolvedLanguage || (i18n.language?.toLowerCase().startsWith('ur') ? 'ur' : 'en');
+
   const handleLanguageChange = (value) => {
     i18n.changeLanguage(value);
   };
@@ -25,7 +28,7 @@ export default function LanguageSwitcher() {
         size="xs"
         className="pos-language"
         aria-label={t('language.switchLanguage')}
-        value={i18n.language}
+        value={currentLanguage}
         onChange={handleLanguageChange}
         data={[
           { label: 'English', value: 'en' },

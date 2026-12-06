@@ -197,4 +197,35 @@ describe('Electron security boundaries, custom protocol, CSP & sandboxed preload
     assert.equal(html.includes('<img src=x'), false);
     assert.equal(html.includes('&lt;script&gt;'), true);
   });
+
+  it('resolves ASAR-unpacked CSV worker path, includes icon/asarUnpack in builder config, enforces single-instance lock, and avoids remote CSS font imports', () => {
+    const { resolveCsvWorkerPath } = require('../src/main/ipc-handlers');
+
+    const devDir = path.join('C:', 'repo', 'src', 'main');
+    assert.equal(
+      resolveCsvWorkerPath(devDir),
+      path.join(devDir, 'workers', 'export-worker.js')
+    );
+
+    const asarDir = path.join('C:', 'app', 'resources', 'app.asar', 'src', 'main');
+    assert.equal(
+      resolveCsvWorkerPath(asarDir),
+      path.join('C:', 'app', 'resources', 'app.asar.unpacked', 'src', 'main', 'workers', 'export-worker.js')
+    );
+
+    const builderYml = fs.readFileSync(path.join(__dirname, '../electron-builder.yml'), 'utf8');
+    assert.equal(builderYml.includes('resources/icon.png'), true);
+    assert.equal(builderYml.includes('src/main/workers/**/*'), true);
+    assert.equal(builderYml.includes('src/shared/validation/**/*'), true);
+
+    const indexSrc = fs.readFileSync(path.join(__dirname, '../src/main/index.js'), 'utf8');
+    assert.equal(indexSrc.includes('requestSingleInstanceLock'), true);
+    assert.equal(indexSrc.includes('showErrorBox'), true);
+
+    const indexCss = fs.readFileSync(
+      path.join(__dirname, '../src/renderer/src/styles/index.css'),
+      'utf8'
+    );
+    assert.equal(indexCss.includes('fonts.googleapis.com'), false);
+  });
 });

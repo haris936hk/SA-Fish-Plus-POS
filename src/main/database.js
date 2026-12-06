@@ -5,9 +5,15 @@ const Database = require('better-sqlite3');
 const fs = require('node:fs');
 const path = require('node:path');
 const { logInfo, logWarning, logError } = require('./logger');
-const { normalizePhone, normalizeCanonicalNameKey } = require('../shared/validation/index.mjs');
+const {
+  normalizePhone,
+  normalizeCanonicalNameKey,
+  multiplyUnitsByPaisa,
+  toPaisa,
+  toQuantityUnits
+} = require('../shared/validation/index.mjs');
 
-const TARGET_SCHEMA_VERSION = 3;
+const TARGET_SCHEMA_VERSION = 4;
 
 let db = null;
 let maintenanceMode = false;
@@ -35,6 +41,7 @@ function createBaseSchema(conn) {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       name TEXT NOT NULL UNIQUE,
       purchase_price REAL DEFAULT 0 CHECK(purchase_price >= 0),
+      legacy_purchase_price REAL CHECK(legacy_purchase_price >= 0),
       quantity REAL DEFAULT 0 CHECK(quantity >= 0),
       unit_type TEXT DEFAULT 'kg',
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -272,6 +279,17 @@ function auditDuplicateFishNames(conn) {
   return collisions;
 }
 
+function runMigrationV4(conn) {
+  conn.transaction(() => {
+    if (!hasColumn(conn, 'fish_inventory', 'legacy_purchase_price')) {
+      conn.exec(
+        'ALTER TABLE fish_inventory ADD COLUMN legacy_purchase_price REAL CHECK(legacy_purchase_price >= 0)'
+      );
+    }
+    conn.pragma('user_version = 4');
+  })();
+}
+
 async function initializeDatabase(customDbPath = null) {
   try {
     const dbPath = customDbPath || resolveDefaultDbPath();
@@ -288,6 +306,25 @@ async function initializeDatabase(customDbPath = null) {
     }
 
     db = new Database(dbPath);
+    db.function('stock_value_paisa', { deterministic: true }, (quantity, price, unitType) =>
+      multiplyUnitsByPaisa(toQuantityUnits(quantity, unitType), toPaisa(price), unitType)
+    );
+    db.function(
+      'line_adjustment_paisa',
+      { deterministic: true },
+      (adjustment, gross, runningGross, subtotal, firstLine) => {
+        if (adjustment === 0) return 0;
+        if (subtotal === 0) return firstLine ? adjustment : 0;
+
+        // Subtract cumulative shares so even a one-paisa adjustment is allocated in full.
+        const numerator = 2n * BigInt(Math.abs(adjustment));
+        const denominator = BigInt(subtotal);
+        const after = (numerator * BigInt(runningGross) + denominator) / (2n * denominator);
+        const before =
+          (numerator * BigInt(runningGross - gross) + denominator) / (2n * denominator);
+        return Math.sign(adjustment) * Number(after - before);
+      }
+    );
 
     // Enable and verify foreign key enforcement immediately
     db.pragma('foreign_keys = ON');
@@ -321,6 +358,7 @@ async function initializeDatabase(customDbPath = null) {
         const res = runMigrationV3(db);
         legacyUnparseablePhones = res.legacyUnparseablePhones;
       }
+      if (initialVersion < 4) runMigrationV4(db);
     } else {
       createBaseSchema(db);
     }

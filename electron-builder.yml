@@ -7,8 +7,12 @@ files:
   - src/main/**/*
   - src/shared/**/*
   - src/renderer/dist/**/*
+  - resources/icon.png
   - package.json
   - node_modules/**/*
+asarUnpack:
+  - src/main/workers/**/*
+  - src/shared/validation/**/*
 win:
   target:
     - nsis

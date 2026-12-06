@@ -7,6 +7,11 @@ const {
   formatReceiptCurrency
 } = require('./dateFormatter');
 const { getReceiptItemName, romanizeReceiptText } = require('./receipt-names');
+const receiptQuantityFormatter = new Intl.NumberFormat('en-PK', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 3,
+  useGrouping: false
+});
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -48,7 +53,7 @@ function generateReceiptHtml(invoice, items, shop, paper) {
       <tbody class="item">
         <tr><th scope="row" class="item-name" colspan="3">${escapeHtml(getReceiptItemName(item))}</th></tr>
         <tr class="item-values">
-          <td>${Number(item.quantity).toFixed(2)}</td>
+          <td>${receiptQuantityFormatter.format(item.quantity)}</td>
           <td>${formatReceiptAmount(toReceiptCents(item.unit_price))}</td>
           <td>${formatReceiptAmount(itemAmounts[index])}</td>
         </tr>

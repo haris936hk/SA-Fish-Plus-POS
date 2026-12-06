@@ -203,7 +203,7 @@ describe('Phase 6: Deep DB financial reconciliation, repeated startup & backup f
     const health1 = await dbMod.initializeDatabase(copyPath);
     assert.equal(health1.foreignKeysEnabled, true);
     assert.equal(health1.integrityOk, true);
-    assert.equal(health1.schemaVersion, 3);
+    assert.equal(health1.schemaVersion, 4);
     assert.equal(health1.unresolvedForeignKeyIssues.length, 0);
     assert.ok(health1.backupCreated && fs.existsSync(health1.backupCreated));
     assert.equal(dbMod.isMaintenanceMode(), false);
@@ -233,7 +233,7 @@ describe('Phase 6: Deep DB financial reconciliation, repeated startup & backup f
     dbMod.closeDatabase();
     const health2 = await dbMod.initializeDatabase(copyPath);
     assert.equal(health2.backupCreated, null);
-    assert.equal(health2.schemaVersion, 3);
+    assert.equal(health2.schemaVersion, 4);
     assert.deepEqual(snapshotFinancials(dbMod.getDb()), post);
   });
 
