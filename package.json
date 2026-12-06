@@ -9,7 +9,7 @@
     "dev:renderer": "vite --config src/renderer/vite.config.js",
     "dev:electron": "cross-env NODE_ENV=development electron .",
     "build:renderer": "vite build --config src/renderer/vite.config.js",
-    "build:electron": "electron-builder",
+    "build:electron": "node scripts/build-electron.js",
     "build": "npm run build:renderer && npm run build:electron",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",

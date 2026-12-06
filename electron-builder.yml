@@ -9,7 +9,8 @@ files:
   - src/renderer/dist/**/*
   - resources/icon.png
   - package.json
-  - node_modules/**/*
+  # Vite already bundles the rendered icons. Skip the raw icon packages in the installer.
+  - '!node_modules/@tabler/icons{,-react}/**/*'
 asarUnpack:
   - src/main/workers/**/*
   - src/shared/validation/**/*
@@ -17,6 +18,8 @@ win:
   target:
     - nsis
   icon: resources/icon.png
+  signExts:
+    - '!.exe'
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
